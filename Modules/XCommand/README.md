@@ -192,7 +192,7 @@ XCommand.Registry.AddCommand("my-dynamic", argument => $"received: {argument}", 
 | 命令 | Mode | 说明 |
 | :--- | :--- | :--- |
 | `editor_selection` | Editor | 返回当前选择对象的名称、类型与资源路径 |
-| `cs-run` | Both | 编译并执行一段完整 C# 代码（自带 `using`，需定义 `public static` 无参 `Run` 方法），返回 `return` 值；不触发脚本域重载 |
+| `cs-run` | Both | 编译并执行一段完整 C# 代码（自带 `using`，需定义 `public static` 无参 `Run` 方法），返回 `return` 值；不触发脚本域重载。优先用 `--code` 直传代码，代码较复杂（多个方法或体量较大）时才用 `--file` |
 | `editor-menu` | Both | 按完整路径执行 Unity Editor 菜单命令，例如 `XFramework/Tools/XCommand`；菜单不存在、被禁用或执行失败时返回错误 |
 | `recompile` | Editor | 异步刷新 AssetDatabase 并重新编译脚本；CLI 默认等待编译成功或失败，operation 不可取消 |
 | `play-start` | Editor | 异步进入 Play Mode，等待 `EnteredPlayMode` 和 CLI Server 恢复；operation 不可取消 |
@@ -224,7 +224,7 @@ XCommand.Registry.AddCommand("my-dynamic", argument => $"received: {argument}", 
 > - **无法判断是否常用**：先问用户，不要自行决定。
 > - **已在 Play 模式**：即使是常用能力也先用 `cs-run`，避免新增命令触发重编译和域重载打断当前运行；等运行结束后再补正式命令。
 >
-> `cs-run` 传入完整 C# 代码（自带 `using`），入口为任意类型上的 `public static` 无参 `Run` 方法，返回值即命令输出：
+> `cs-run` 传入完整 C# 代码（自带 `using`），入口为任意类型上的 `public static` 无参 `Run` 方法，返回值即命令输出。传参**优先用 `--code` 直接内联代码文本**；只有代码较复杂（包含不止一个方法，或代码量较大）时才写入文件用 `--file` 传入路径：
 >
 > ```csharp
 > using UnityEngine;
@@ -240,13 +240,14 @@ XCommand.Registry.AddCommand("my-dynamic", argument => $"received: {argument}", 
 > ```
 >
 > ```text
+> cs-run --code "using UnityEngine; public static class TempProbe { public static object Run() { GameObject go = GameObject.Find(\"Main Camera\"); return go != null ? go.transform.position.ToString() : \"not found\"; } }"
 > cs-run --file Temp/scripts/probe.cs
 > ```
 >
 > - 编译引用 `netstandard.dll`、`Data/Managed/UnityEngine/*.dll`（跳过类型重复的 `UnityEditor.dll`）与 `Library/ScriptAssemblies/*.dll`，可直接访问项目脚本；每次执行会同步拉起一次 Unity 自带的 `dotnet + csc`，主线程会短暂阻塞。
 > - 生成的源码与 DLL 位于 `Temp/XCommandScripts/`；不触发域重载，Play 模式中可直接使用，但动态程序集里的类型不能被场景或资产序列化引用。
 > - 每次执行都是全新的程序集，静态字段和类型状态不会跨执行保留。
-> - 代码中出现多个 `Run` 入口会报错；`--code` 适合单行代码，多行代码建议用 `--file`。
+> - 代码中出现多个 `Run` 入口会报错。
 
 > 字体烘焙的无头批处理入口 `-executeMethod XFramework.Editor.XCommandEditorCommands.BakeFontAtlasInBatchMode` 保持不变。
 

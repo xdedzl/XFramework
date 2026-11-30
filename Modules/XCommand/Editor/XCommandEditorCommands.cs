@@ -71,7 +71,7 @@ namespace XFramework.Editor
         #region 临时脚本
 
         [XCommandEntry("cs-run", name = "执行临时 C# 代码", order = 2, mode = XCommandMode.Both, displayType = XCommandDisplayType.Hidden, category = Category,
-            description = "编译并执行一段完整 C# 代码并返回入口的 return 值，不触发脚本域重载。代码自带 using，需定义 public static 无参 Run 方法；自动引用 UnityEngine、UnityEditor 与项目脚本程序集。",
+            description = "编译并执行一段完整 C# 代码并返回入口的 return 值，不触发脚本域重载。代码自带 using，需定义 public static 无参 Run 方法；自动引用 UnityEngine、UnityEditor 与项目脚本程序集。优先用 --code 直接传代码文本；只有代码较复杂（包含不止一个方法或代码量较大）时才用 --file 指向脚本文件。",
             usage = XCommandScriptRunner.Usage)]
         private static object RunCSharpScript(string argument)
         {

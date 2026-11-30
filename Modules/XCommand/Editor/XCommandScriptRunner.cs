@@ -18,7 +18,7 @@ namespace XFramework.Editor
     /// </summary>
     internal static class XCommandScriptRunner
     {
-        internal const string Usage = "cs-run --file PATH | cs-run --code \"CODE\"";
+        internal const string Usage = "cs-run --code \"CODE\" | cs-run --file PATH";
 
         private const string EntryMethodName = "Run";
         private const string GeneratedSourceName = "XCommandScript.cs";

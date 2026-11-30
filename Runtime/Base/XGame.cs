@@ -144,15 +144,6 @@ namespace XFramework
             GameEntry.ModuleUpdate();
         }
 
-        public void OnGUI()
-        {
-            if (GUI.Button(new Rect(10, Screen.height - 60, 100, 50), "调试"))
-            {
-                XCommand.IsOpen = !XCommand.IsOpen;
-            }
-
-        }
-
         private void OnApplicationQuit()
         {
             if (ReferenceEquals(activeGame, this))

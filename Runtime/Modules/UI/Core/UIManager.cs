@@ -134,6 +134,7 @@ namespace XFramework.UI
         private readonly List<PanelBase> m_UpdatePanelSnapshot = new ();
         
         private GameObject m_TipsPrefab;
+        private RectTransform tipsRoot;
 
         /// <summary>
         /// 框架自动加载的 UGUI 根节点（含 Canvas 与 EventSystem），生命周期跟随 UIManager。
@@ -945,18 +946,33 @@ namespace XFramework.UI
 
         #region Tips
 
-        public void ShowTips(string content, Vector3 position, Color color)
+        public void ShowTips(string content, Vector3 position, Color color, float scale = 1f)
         {
             var point = Camera.main.WorldToScreenPoint(position).XY();
-            ShowTips(content, point, color);
+            ShowTips(content, point, color, scale);
         }
 
-        public void ShowTips(string content, Vector2 position, Color color)
+        public void ShowTips(string content, Vector2 position, Color color, float scale = 1f)
         {
             InitTipsTemplate();
+            ShowTip(content, position, color, tipsRoot, scale);
+        }
+
+        /// <summary>
+        /// 在屏幕中心显示一条固定位置的 UI 级弹出文本
+        /// </summary>
+        public void ShowTips(string content, Color color)
+        {
+            InitTipsTemplate();
+            ShowTip(content, canvasTransform.position, color, canvasTransform);
+        }
+
+        private void ShowTip(string content, Vector2 position, Color color, Transform parent, float scale = 1f)
+        {
             var entity = EntityManager.Instance.Allocate<TipEntity>("ui-tip-entity");
-            entity.transform.SetParent(canvasTransform);
+            entity.transform.SetParent(parent);
             entity.position = position;
+            entity.scale = scale;
             entity.text = content;
             entity.color = color;
         }
@@ -965,6 +981,11 @@ namespace XFramework.UI
         {
             if(!EntityManager.Instance.ContainsTemplate("ui-tip-entity"))
             {
+                // 飘字挂在 Canvas 的第一个子节点下，渲染在所有面板分组之下
+                tipsRoot = new GameObject("TipsRoot", typeof(RectTransform)).GetComponent<RectTransform>();
+                tipsRoot.SetParent(canvasTransform, false);
+                tipsRoot.SetAsFirstSibling();
+
                 var root = new GameObject("ui-tip-template");
                 root.transform.SetParent(canvasTransform);
                 var tmp = root.AddComponent<TextMeshProUGUI>();
