@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -96,6 +96,7 @@ namespace XFramework.Resource
         
         public XAwaitableTask<T> LoadAsyncInResources<T>(string assetName) where T : UObject
         {
+            assetName = assetName.Split('.')[0];
             return Resources.LoadAsync(assetName).ToXAwaitableTask<T>();
         }
         
@@ -157,11 +158,34 @@ namespace XFramework.Resource
         
         public void LoadAsync<T>(string assetName, LoadAssetDelegate<T> callback) where T : UObject
         {
+            if (string.IsNullOrEmpty(assetName))
+            {
+                throw new XFrameworkException("load path is null");
+            }
+
+            int resIdx = assetName.IndexOf(kResourcesSegment, StringComparison.Ordinal);
+            if (resIdx >= 0)
+            {
+                LoadAsyncInResources<T>(assetName.Substring(resIdx + kResourcesSegment.Length), x => callback(x != null, x));
+                return;
+            }
+
             m_LoadHelper.LoadAsync<T>(assetName, callback);
         }
         
         public XAwaitableTask<T> LoadAsync<T>(string assetName) where T : UObject
         {
+            if (string.IsNullOrEmpty(assetName))
+            {
+                throw new XFrameworkException("load path is null");
+            }
+
+            int resIdx = assetName.IndexOf(kResourcesSegment, StringComparison.Ordinal);
+            if (resIdx >= 0)
+            {
+                return LoadAsyncInResources<T>(assetName.Substring(resIdx + kResourcesSegment.Length));
+            }
+
             return m_LoadHelper.LoadAsync<T>(assetName);
         }
 

@@ -147,7 +147,11 @@ namespace XFramework.Command
             {
                 if (s_OperationCoroutine != null)
                     s_Runner.StopCoroutine(s_OperationCoroutine);
-                Object.Destroy(s_Runner.gameObject);
+                // 退出 Play 后 delayCall 会在 Edit 模式下执行，此时必须用 DestroyImmediate
+                if (Application.isPlaying)
+                    Object.Destroy(s_Runner.gameObject);
+                else
+                    Object.DestroyImmediate(s_Runner.gameObject);
             }
             s_Runner = null;
             s_OperationCoroutine = null;
