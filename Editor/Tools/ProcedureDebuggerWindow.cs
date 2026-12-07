@@ -1305,7 +1305,7 @@ namespace XFramework.Editor
                 ProcedureModuleAttribute module => string.Join(", ", module.ModuleTypes.Select(type => type?.FullName ?? "Null")),
                 ProcedureUIAttribute ui => $"{ui.Mode}: {string.Join(", ", ui.PanelNames)}",
                 ProcedureCameraAttribute camera => camera.CameraName,
-                ProcedureCursorAttribute cursor => $"{cursor.CursorLockMode}, Visible={cursor.Visible}",
+                CursorStateAttribute cursor => $"{cursor.LockMode}, Visible={cursor.Visible}",
                 ProcedureTimeScaleAttribute timeScale => timeScale.TimeScale.ToString(),
                 ParallelProcedurePriorityAttribute priority => priority.Priority.ToString(),
                 _ => attribute.ToString()
@@ -1409,7 +1409,7 @@ namespace XFramework.Editor
                 ProcedureModuleAttribute module,
                 ProcedureUIAttribute ui,
                 ProcedureCameraAttribute camera,
-                ProcedureCursorAttribute cursor,
+                CursorStateAttribute cursor,
                 ProcedureTimeScaleAttribute timeScale,
                 ParallelProcedurePriorityAttribute parallelPriority)
             {
@@ -1424,7 +1424,7 @@ namespace XFramework.Editor
             public ProcedureModuleAttribute Module { get; }
             public ProcedureUIAttribute UI { get; }
             public ProcedureCameraAttribute Camera { get; }
-            public ProcedureCursorAttribute Cursor { get; }
+            public CursorStateAttribute Cursor { get; }
             public ProcedureTimeScaleAttribute TimeScale { get; }
             public ParallelProcedurePriorityAttribute ParallelPriority { get; }
 
@@ -1434,7 +1434,7 @@ namespace XFramework.Editor
                     type.GetCustomAttribute<ProcedureModuleAttribute>(),
                     type.GetCustomAttribute<ProcedureUIAttribute>(),
                     type.GetCustomAttribute<ProcedureCameraAttribute>(),
-                    type.GetCustomAttribute<ProcedureCursorAttribute>(),
+                    type.GetCustomAttribute<CursorStateAttribute>(),
                     type.GetCustomAttribute<ProcedureTimeScaleAttribute>(),
                     type.GetCustomAttribute<ParallelProcedurePriorityAttribute>());
             }
@@ -1488,7 +1488,7 @@ namespace XFramework.Editor
                 if (attributes.Cursor != null)
                 {
                     HasCursor = true;
-                    CursorLockMode = attributes.Cursor.CursorLockMode;
+                    CursorLockMode = attributes.Cursor.LockMode;
                     CursorVisible = attributes.Cursor.Visible;
                 }
                 if (attributes.TimeScale != null)

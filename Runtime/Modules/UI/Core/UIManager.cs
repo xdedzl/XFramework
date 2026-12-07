@@ -125,6 +125,7 @@ namespace XFramework.UI
         private readonly Dictionary<string, Type> m_PanelName2Type = new ();
         private readonly Dictionary<Type, string> m_PanelType2Name = new ();
         private readonly Dictionary<Type, string[]> m_PanelType2Tags = new ();
+        private readonly Dictionary<Type, CursorStateAttribute> m_PanelType2Cursor = new ();
         
         private readonly Dictionary<string, PanelBase> m_PanelDict = new ();
         private readonly Dictionary<int, List<PanelBase>> m_OnDisplayPanelDic = new ();
@@ -752,6 +753,7 @@ namespace XFramework.UI
                 m_PanelName2Type.Add(panelInfo.name, type);
                 m_PanelType2Name.Add(type, panelInfo.name);
                 m_PanelType2Tags.Add(type, GetDeclaredTags(type, type.Name));
+                m_PanelType2Cursor.Add(type, type.GetCustomAttribute<CursorStateAttribute>());
                 if (hasPanelPath)
                 {
                     path2TypeDict.Add(panelInfo.path, type);
@@ -856,6 +858,15 @@ namespace XFramework.UI
                     NotifyTagStateChanged(tag, true);
                 }
             }
+
+            if (m_PanelType2Cursor.TryGetValue(panel.GetType(), out CursorStateAttribute cursor) && cursor != null)
+            {
+                GameCursor.SetState(
+                    GameCursor.PanelSourcePrefix + panel.PanelName,
+                    cursor.Visible,
+                    cursor.LockMode,
+                    GameCursor.PriorityUI);
+            }
         }
 
         private void ReleasePanelTags(PanelBase panel)
@@ -873,6 +884,8 @@ namespace XFramework.UI
                     NotifyTagStateChanged(tag, false);
                 }
             }
+
+            GameCursor.ClearState(GameCursor.PanelSourcePrefix + panel.PanelName);
         }
 
         private void NotifyTagStateChanged(string tag, bool active)
@@ -901,6 +914,11 @@ namespace XFramework.UI
             foreach (string tag in activeTags)
             {
                 NotifyTagStateChanged(tag, false);
+            }
+
+            foreach (PanelBase panel in m_PanelDict.Values)
+            {
+                GameCursor.ClearState(GameCursor.PanelSourcePrefix + panel.PanelName);
             }
         }
 
@@ -1042,6 +1060,7 @@ namespace XFramework.UI
             m_PanelName2Type.Clear();
             m_PanelType2Name.Clear();
             m_PanelType2Tags.Clear();
+            m_PanelType2Cursor.Clear();
             m_OnDisplayPanelDic.Clear();
             m_PanelCloseCallbacks.Clear();
             m_Tag2Handler.Clear();

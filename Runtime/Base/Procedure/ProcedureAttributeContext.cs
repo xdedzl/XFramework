@@ -12,7 +12,7 @@ namespace XFramework
         public ProcedureModuleAttribute ModuleAttr { get; private set; }
         public ProcedureUIAttribute UIAttr { get; private set; }
         public ProcedureCameraAttribute CameraAttr { get; private set; }
-        public ProcedureCursorAttribute CursorAttr { get; private set; }
+        public CursorStateAttribute CursorAttr { get; private set; }
         public ProcedureTimeScaleAttribute TimeScaleAttr { get; private set; }
         public ParallelProcedurePriorityAttribute ParallelPriorityAttr { get; private set; }
 
@@ -24,7 +24,7 @@ namespace XFramework
             ModuleAttr = procedureType.GetCustomAttribute<ProcedureModuleAttribute>();
             UIAttr = procedureType.GetCustomAttribute<ProcedureUIAttribute>();
             CameraAttr = procedureType.GetCustomAttribute<ProcedureCameraAttribute>();
-            CursorAttr = procedureType.GetCustomAttribute<ProcedureCursorAttribute>();
+            CursorAttr = procedureType.GetCustomAttribute<CursorStateAttribute>();
             TimeScaleAttr = procedureType.GetCustomAttribute<ProcedureTimeScaleAttribute>();
             ParallelPriorityAttr = procedureType.GetCustomAttribute<ParallelProcedurePriorityAttribute>();
         }

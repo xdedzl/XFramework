@@ -7,10 +7,6 @@ namespace XFramework
     /// </summary>
     public class ProcedureCursorProcessor : IProcedureProcessor
     {
-        private bool m_HasBaseline;
-        private CursorLockMode m_BaselineLockMode;
-        private bool m_BaselineVisible;
-
         public void OnRefreshProcedureState(ProcedureRefreshContext context)
         {
             var cursorAttr = context.SubContext?.CursorAttr ?? context.ParentContext?.CursorAttr;
@@ -22,24 +18,17 @@ namespace XFramework
 
             cursorAttr = context.OverlayContext?.CursorAttr ?? cursorAttr;
 
-            if (cursorAttr != null)
+            if (cursorAttr == null)
             {
-                if (!m_HasBaseline)
-                {
-                    m_BaselineLockMode = Cursor.lockState;
-                    m_BaselineVisible = Cursor.visible;
-                    m_HasBaseline = true;
-                }
+                GameCursor.ClearState(GameCursor.SourceProcedure);
+                return;
+            }
 
-                Cursor.lockState = cursorAttr.CursorLockMode;
-                Cursor.visible = cursorAttr.Visible;
-            }
-            else if (m_HasBaseline)
-            {
-                Cursor.lockState = m_BaselineLockMode;
-                Cursor.visible = m_BaselineVisible;
-                m_HasBaseline = false;
-            }
+            GameCursor.SetState(
+                GameCursor.SourceProcedure,
+                cursorAttr.Visible,
+                cursorAttr.LockMode,
+                cursorAttr.Visible ? GameCursor.PriorityProcedureVisible : GameCursor.PriorityProcedureHidden);
         }
     }
 }

@@ -217,7 +217,7 @@ var active = ProcedureManager.Instance.CurrentParallelProcedures;
 3. **相机驱动 (`[ProcedureCamera]`)**：声明流程所需的相机名称。进入阶段时，框架将通过 `UObjectFinder` 查找并激活该相机，并自动关闭前一个相机的激活状态。
    - **优先级规则**：每个分支内部优先采用子流程声明，否则采用根流程声明；分支之间由最高优先级的有效声明获胜，Overlay 拥有最终覆盖权。
    - **核心依赖**：依赖场景中需要切换的相机对象挂载 `UObjectReference`。
-4. **鼠标与时间缩放 (`[ProcedureCursor]`、`[ProcedureTimeScale]`)**：与相机采用相同的最高有效优先级规则，全部声明消失后恢复进入流程控制前的值。
+4. **鼠标与时间缩放 (`[CursorState]`、`[ProcedureTimeScale]`)**：`[CursorState]` 同时声明可见性与锁定模式，流程与面板都可使用；流程与相机采用相同的最高有效优先级规则，全部声明消失后恢复默认状态。
 
 ### 2.4 完整流程编写示例 (Usage Example)
 以下是一个典型的游戏流程代码示例，展示了如何结合特性与生命周期钩子：
