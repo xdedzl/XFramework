@@ -271,8 +271,27 @@ namespace XFramework.Editor
             var dependencies = DependencyUtility.Manifest2Dependence(manifest);
 
             WriteAssetManifest(outputPath, "AssetManifest.json", builds, dependencies);
+            SyncAssetManifestToResources(outputPath);
 
             Debug.Log("BuildAssetBundles Complete");
+        }
+
+        /// <summary>
+        /// Android 上 StreamingAssets 位于 APK 内（jar: 路径），System.IO 读不到 AssetManifest.json，
+        /// 运行时改为从 Resources 读取，因此构建后同步一份到 Resources 目录。
+        /// </summary>
+        private static void SyncAssetManifestToResources(string outputPath)
+        {
+            string sourcePath = Path.Combine(outputPath, "AssetManifest.json");
+            if (!File.Exists(sourcePath))
+            {
+                return;
+            }
+
+            string targetPath = Path.Combine(Application.dataPath, "Configs", "Resources", "AssetManifest.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath));
+            File.Copy(sourcePath, targetPath, true);
+            AssetDatabase.ImportAsset("Assets/Configs/Resources/AssetManifest.json", ImportAssetOptions.ForceUpdate);
         }
 
         private static void WriteAssetManifest(

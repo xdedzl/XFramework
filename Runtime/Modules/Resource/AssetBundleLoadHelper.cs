@@ -86,10 +86,25 @@ namespace XFramework.Resource
 
             string assetManifestPath = $"{m_ABPath}/{assetManifestFileName}.json";
             AssetManifest assetManifest; 
+            string assetManifestJson = null;
             if (System.IO.File.Exists(assetManifestPath))
             {
-                string json = System.IO.File.ReadAllText(assetManifestPath);
-                assetManifest = JsonUtility.FromJson<AssetManifest>(json);
+                assetManifestJson = System.IO.File.ReadAllText(assetManifestPath);
+            }
+            else if (Application.platform == RuntimePlatform.Android)
+            {
+                // Android 的 StreamingAssets 在 APK 内，System.IO 读不到；
+                // 打包时会把 AssetManifest.json 同步一份到 Resources。
+                TextAsset manifestTextAsset = Resources.Load<TextAsset>(assetManifestFileName);
+                if (manifestTextAsset != null)
+                {
+                    assetManifestJson = manifestTextAsset.text;
+                }
+            }
+
+            if (assetManifestJson != null)
+            {
+                assetManifest = JsonUtility.FromJson<AssetManifest>(assetManifestJson);
             }
             else
             {
