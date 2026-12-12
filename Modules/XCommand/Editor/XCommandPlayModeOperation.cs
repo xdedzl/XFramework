@@ -263,7 +263,7 @@ namespace XFramework.Editor
                 state = finalState,
                 isPlaying = EditorApplication.isPlaying,
                 isPlayingOrWillChangePlaymode = EditorApplication.isPlayingOrWillChangePlaymode,
-                serverPort = XCommand.Server.IsRunning ? XCommand.Server.Port : 0,
+                serverPort = XCommand.IsEnabled ? XCommand.Server.Port : 0,
             };
 
             DateTime completedTimeUtc = DateTime.UtcNow;
@@ -357,7 +357,7 @@ namespace XFramework.Editor
             }
             catch (Exception exception)
             {
-                Debug.LogWarning($"[XCommand] 恢复播放模式 operation 失败：{exception.Message}");
+                Debug.LogWarning($"[XCommandEntry] 恢复播放模式 operation 失败：{exception.Message}");
             }
         }
 

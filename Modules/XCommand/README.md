@@ -430,7 +430,7 @@ $cli = '.\UnityClient\Packages\com.xdedzl.xframework\Modules\XCommand\Tools\cli\
 
 ### 6.5 operation 等待语义
 
-`exec` 默认 `waitForOperation = true`：如果命令返回值是可解析为带整型 `id` 的 JSON 字符串（即 operation 序列化结果），Server 会直接等待 operation 到终态再返回。`recompile`、`play-start`、`play-stop` 会触发 Domain Reload，CLI 改用内部协议 `wait-operation`，不再反复执行 `operation-status`。
+`exec` 在未指定 `--no-wait` 时由 CLI 把请求的 `waitForOperation` 置为 `false`，先取得 operation 句柄，再由 CLI 轮询到终态后输出结果；`--timeout` 对整次等待生效，reloading 命令的首包仍使用 10 秒初始超时。直接调用协议、不经过 `xcli.ps1` 时，`waitForOperation` 默认仍为 `true`，由 Server 等待 operation 到终态再返回。`recompile`、`play-start`、`play-stop` 会触发 Domain Reload，CLI 使用内部协议 `wait-operation` 按 PID 重新发现 Server，不再反复执行 `operation-status`。
 
 - 使用 `--no-wait` 时只返回 operation 的初始状态（`Queued` / `Running`），响应中仍会带 `operation` 字段，需要自行用 `operation-status` 轮询。
 - 超时返回 `124` 与 `Timeout` 状态，**不会**取消该操作；如需中止请显式执行 `exec 'operation-cancel <id>'`。

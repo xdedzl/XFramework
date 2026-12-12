@@ -46,22 +46,6 @@ namespace XFramework.Command
 
     public sealed class XCommandUI
     {
-        internal XCommandUI()
-        {
-        }
-
-        internal void Start()
-        {
-            XCommand.Hub.CommandRuntimeResetRequested -= ResetSnapshots;
-            XCommand.Hub.CommandRuntimeResetRequested += ResetSnapshots;
-        }
-
-        internal void Stop()
-        {
-            XCommand.Hub.CommandRuntimeResetRequested -= ResetSnapshots;
-            ResetSnapshots();
-        }
-
         [Serializable]
         private sealed class UIElementList
         {
@@ -173,6 +157,22 @@ namespace XFramework.Command
         private readonly Dictionary<long, UISnapshot> snapshotHistory = new Dictionary<long, UISnapshot>();
         private readonly Queue<long> snapshotOrder = new Queue<long>();
         private long nextSnapshotId = 1;
+
+        internal XCommandUI()
+        {
+        }
+
+        internal void Start()
+        {
+            XCommand.Hub.CommandRuntimeResetRequested -= ResetSnapshots;
+            XCommand.Hub.CommandRuntimeResetRequested += ResetSnapshots;
+        }
+
+        internal void Stop()
+        {
+            XCommand.Hub.CommandRuntimeResetRequested -= ResetSnapshots;
+            ResetSnapshots();
+        }
 
         internal void ResetSnapshots()
         {
@@ -338,7 +338,7 @@ namespace XFramework.Command
             return exposure;
         }
 
-        private static IEnumerable<Vector2> EnumerateSamplePoints(Rect rect, int sampleGrid)
+        private IEnumerable<Vector2> EnumerateSamplePoints(Rect rect, int sampleGrid)
         {
             yield return rect.center;
             float insetX = Mathf.Min(0.5f, rect.width * 0.25f);
@@ -355,7 +355,7 @@ namespace XFramework.Command
             }
         }
 
-        private static bool IsActionHandler(GameObject raycastTarget, GameObject candidate, string action)
+        private bool IsActionHandler(GameObject raycastTarget, GameObject candidate, string action)
         {
             switch (action)
             {
@@ -529,7 +529,7 @@ namespace XFramework.Command
             });
         }
 
-        private static string CreateActionPointFingerprint(UIActionPoint point)
+        private string CreateActionPointFingerprint(UIActionPoint point)
         {
             return string.Join(":", new[] {
                 string.Join(",", point.actions),
@@ -587,7 +587,7 @@ namespace XFramework.Command
             };
         }
 
-        private static bool TryGetScreenRect(RectTransform rectTransform, out Rect rect)
+        private bool TryGetScreenRect(RectTransform rectTransform, out Rect rect)
         {
             var corners = new Vector3[4];
             rectTransform.GetWorldCorners(corners);
@@ -606,12 +606,12 @@ namespace XFramework.Command
             return rect.width > 0f && rect.height > 0f;
         }
 
-        private static Rect IntersectRect(Rect left, Rect right)
+        private Rect IntersectRect(Rect left, Rect right)
         {
             return Rect.MinMaxRect(Mathf.Max(left.xMin, right.xMin), Mathf.Max(left.yMin, right.yMin), Mathf.Min(left.xMax, right.xMax), Mathf.Min(left.yMax, right.yMax));
         }
 
-        private static RaycastResult FindFirstRaycast(List<RaycastResult> results)
+        private RaycastResult FindFirstRaycast(List<RaycastResult> results)
         {
             for (int i = 0; i < results.Count; i++)
             {
@@ -621,12 +621,12 @@ namespace XFramework.Command
             return new RaycastResult();
         }
 
-        private static string NormalizeText(string value)
+        private string NormalizeText(string value)
         {
             return (value ?? string.Empty).Replace('\n', ' ').Trim();
         }
 
-        private static FloatRect ToFloatRect(Rect rect)
+        private FloatRect ToFloatRect(Rect rect)
         {
             return new FloatRect { x = rect.x, y = rect.y, width = rect.width, height = rect.height };
         }

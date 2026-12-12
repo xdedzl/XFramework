@@ -58,7 +58,6 @@ namespace XFramework.Command
         public int tapCount;
     }
 
-    /// <summary>XCommand 自动化输入状态与注入的唯一实例。</summary>
     internal sealed class XCommandInput
     {
         private const int DefaultSettleFrames = 3;
@@ -394,7 +393,7 @@ namespace XFramework.Command
             touchPositions.Clear();
         }
 
-        private static InputDeviceState CreateDeviceState(InputDevice device, InputDevice current)
+        private InputDeviceState CreateDeviceState(InputDevice device, InputDevice current)
         {
             if (device == null)
                 return null;
@@ -408,13 +407,13 @@ namespace XFramework.Command
             };
         }
 
-        private static IEnumerator WaitFrames(int frameCount)
+        private IEnumerator WaitFrames(int frameCount)
         {
             for (int i = 0; i < frameCount; i++)
                 yield return null;
         }
 
-        private static int GetFrameCount(XCommandInputStep step)
+        private int GetFrameCount(XCommandInputStep step)
         {
             return step.frames > 0 ? step.frames : DefaultSettleFrames;
         }
@@ -450,7 +449,7 @@ namespace XFramework.Command
             ConfigureUGUIInputActions();
         }
 
-        private static T FindUGUIBoundDevice<T>() where T : InputDevice
+        private T FindUGUIBoundDevice<T>() where T : InputDevice
         {
             foreach (InputSystemUIInputModule module in Object.FindObjectsOfType<InputSystemUIInputModule>())
             {
@@ -473,12 +472,12 @@ namespace XFramework.Command
             return null;
         }
 
-        private static bool IsProjectInputDevice(InputDevice device)
+        private bool IsProjectInputDevice(InputDevice device)
         {
             return device != null && device.added && device.enabled && !string.Equals(device.layout, AutomationMouseLayout, StringComparison.Ordinal) && !string.Equals(device.layout, AutomationKeyboardLayout, StringComparison.Ordinal) && !string.Equals(device.layout, AutomationTouchscreenLayout, StringComparison.Ordinal);
         }
 
-        private static void EnsureLayouts()
+        private void EnsureLayouts()
         {
             var layouts = new HashSet<string>(InputSystem.ListLayouts());
             if (!layouts.Contains(AutomationMouseLayout))
@@ -529,10 +528,10 @@ namespace XFramework.Command
 
         private void ProcessSelectedInputField(UnityEvent inputEvent)
         {
-            UnityEngine.GameObject selected = EventSystem.current?.currentSelectedGameObject;
+        UnityEngine.GameObject selected = EventSystem.current?.currentSelectedGameObject;
             if (selected == null)
                 return;
-            UnityEngine.GameObject handler = ExecuteEvents.GetEventHandler<IUpdateSelectedHandler>(selected) ?? selected;
+        UnityEngine.GameObject handler = ExecuteEvents.GetEventHandler<IUpdateSelectedHandler>(selected) ?? selected;
             InputField inputField = handler.GetComponent<InputField>();
             if (inputField != null && inputField.isFocused && inputField.IsInteractable())
             {
@@ -562,7 +561,7 @@ namespace XFramework.Command
             return modifiers;
         }
 
-        private static KeyCode ToLegacyKeyCode(Key key)
+        private KeyCode ToLegacyKeyCode(Key key)
         {
             if (key >= Key.Digit1 && key <= Key.Digit0)
             {
@@ -572,7 +571,7 @@ namespace XFramework.Command
             return Enum.TryParse(key.ToString(), true, out KeyCode keyCode) ? keyCode : KeyCode.None;
         }
 
-        private static MouseButton ParseMouseButton(string button)
+        private MouseButton ParseMouseButton(string button)
         {
             if (string.IsNullOrEmpty(button))
                 return MouseButton.Left;
@@ -581,7 +580,7 @@ namespace XFramework.Command
             throw new ArgumentException($"未知鼠标按键：{button}");
         }
 
-        private static InputTouchPhase ParseTouchPhase(string phase)
+        private InputTouchPhase ParseTouchPhase(string phase)
         {
             if (string.IsNullOrEmpty(phase))
                 return InputTouchPhase.Moved;

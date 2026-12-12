@@ -18,29 +18,31 @@ namespace XFramework.Editor
     /// </summary>
     internal static class XCommandScriptRunner
     {
-        internal const string Usage = "cs-run --code \"CODE\" | cs-run --file PATH";
+        internal const string USAGE = "cs-run --file PATH | cs-run --code \"CODE\"";
 
-        private const string EntryMethodName = "Run";
-        private const string GeneratedSourceName = "XCommandScript.cs";
-        private const string GeneratedAssemblyName = "XCommandScript.dll";
+        private const string ENTRY_METHOD_NAME = "Run";
+        private const string GENERATED_SOURCE_NAME = "XCommandScript.cs";
+        private const string GENERATED_ASSEMBLY_NAME = "XCommandScript.dll";
 
         private static string ProjectRoot => Directory.GetParent(Application.dataPath).FullName;
 
         internal static object Execute(string argument)
         {
             XCommandArguments args = XCommandArguments.Parse(argument, new[] { "file", "code" }, Array.Empty<string>());
-            args.RequireValueCount(0, $"usage: {Usage}");
+            args.RequireValueCount(0, $"usage: {USAGE}");
 
             string file = args.GetString("file");
             string code = args.GetString("code");
             if (string.IsNullOrEmpty(file) == string.IsNullOrEmpty(code))
-                throw new ArgumentException($"必须且只能提供 --file 或 --code 之一。usage: {Usage}");
+            {
+                throw new ArgumentException($"必须且只能提供 --file 或 --code 之一。usage: {USAGE}");
+            }
 
             string source = code ?? File.ReadAllText(ResolveSourcePath(file));
             string outputDirectory = Path.Combine(ProjectRoot, "Temp", "XCommandScripts");
             Directory.CreateDirectory(outputDirectory);
-            string sourcePath = Path.Combine(outputDirectory, GeneratedSourceName);
-            string assemblyPath = Path.Combine(outputDirectory, GeneratedAssemblyName);
+            string sourcePath = Path.Combine(outputDirectory, GENERATED_SOURCE_NAME);
+            string assemblyPath = Path.Combine(outputDirectory, GENERATED_ASSEMBLY_NAME);
             File.WriteAllText(sourcePath, source, new UTF8Encoding(false));
 
             Compile(sourcePath, assemblyPath);
@@ -52,7 +54,10 @@ namespace XFramework.Editor
             if (path.StartsWith("persistent:/", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("data:/", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("temp:/", StringComparison.OrdinalIgnoreCase))
+            {
                 return XCommandUtility.Path.ResolvePath(path);
+            }
+
             return Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(ProjectRoot, path));
         }
 
@@ -74,7 +79,9 @@ namespace XFramework.Editor
                 "-out:" + Quote(assemblyPath),
             };
             foreach (string reference in GetReferences())
+            {
                 arguments.Add("-r:" + Quote(reference));
+            }
             arguments.Add(Quote(sourcePath));
 
             ProcessStartInfo startInfo = new ProcessStartInfo(dotnetPath)
@@ -93,7 +100,9 @@ namespace XFramework.Editor
                 process.WaitForExit();
                 string output = (outputTask.GetAwaiter().GetResult() + errorTask.GetAwaiter().GetResult()).Trim();
                 if (process.ExitCode != 0)
+                {
                     throw new InvalidOperationException($"C# 编译失败：\n{output}");
+                }
             }
         }
 
@@ -108,7 +117,9 @@ namespace XFramework.Editor
             {
                 // UnityEditor.dll 与 UnityEditor.*Module.dll 类型重复，只引用后者
                 if (Path.GetFileName(path) != "UnityEditor.dll")
+                {
                     references.Add(path);
+                }
             }
             references.AddRange(Directory.GetFiles(Path.Combine(ProjectRoot, "Library", "ScriptAssemblies"), "*.dll"));
             return references;
@@ -134,17 +145,21 @@ namespace XFramework.Editor
             MethodInfo entry = null;
             foreach (Type type in assembly.GetTypes())
             {
-                MethodInfo method = type.GetMethod(EntryMethodName, BindingFlags.Public | BindingFlags.Static,
+                MethodInfo method = type.GetMethod(ENTRY_METHOD_NAME, BindingFlags.Public | BindingFlags.Static,
                     null, Type.EmptyTypes, null);
                 if (method == null)
+                {
                     continue;
+                }
                 if (entry != null)
+                {
                     throw new InvalidOperationException(
-                        $"找到多个入口：{entry.ReflectedType.FullName}.{EntryMethodName} 与 {type.FullName}.{EntryMethodName}，请只保留一个 public static 无参 {EntryMethodName} 方法。");
+                        $"找到多个入口：{entry.ReflectedType.FullName}.{ENTRY_METHOD_NAME} 与 {type.FullName}.{ENTRY_METHOD_NAME}，请只保留一个 public static 无参 {ENTRY_METHOD_NAME} 方法。");
+                }
                 entry = method;
             }
 
-            return entry ?? throw new InvalidOperationException($"未找到入口，请在代码里定义 public static 无参方法 {EntryMethodName}()。");
+            return entry ?? throw new InvalidOperationException($"未找到入口，请在代码里定义 public static 无参方法 {ENTRY_METHOD_NAME}()。");
         }
 
         private static string Quote(string value)

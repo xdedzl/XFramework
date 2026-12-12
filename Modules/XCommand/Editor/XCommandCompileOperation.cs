@@ -139,11 +139,11 @@ namespace XFramework.Editor
             try
             {
                 Debug.Log("[XCommand] 刷新 AssetDatabase 并请求重新编译脚本。");
-                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
                 requestSubmitted = true;
                 storage.requestSubmitted = true;
                 Save();
-                if (!EditorApplication.isCompiling)
+                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+                if (!IsCompletedString(storage.operation.state) && !EditorApplication.isCompiling)
                 {
                     CompilationPipeline.RequestScriptCompilation();
                 }
@@ -243,7 +243,7 @@ namespace XFramework.Editor
                 return;
             }
 
-            CompleteCompilation(EditorUtility.scriptCompilationFailed || errorCount > 0, null);
+            CompleteCompilation(errorCount > 0, null);
         }
 
         private static void OnBeforeAssemblyReload()
@@ -256,7 +256,7 @@ namespace XFramework.Editor
 
             if (requestSubmitted)
             {
-                CompleteCompilation(false, null);
+                CompleteCompilation(errorCount > 0, null);
             }
             else
             {

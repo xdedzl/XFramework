@@ -19,7 +19,6 @@ namespace XFramework.Command
         public bool compact;
     }
 
-    /// <summary>XCommand 运行时日志采集与查询的唯一实例。</summary>
     public sealed class LogStore
     {
         [Serializable]
@@ -190,7 +189,7 @@ namespace XFramework.Command
             };
         }
 
-        private static string Truncate(string value, int limit, out bool truncated)
+        private string Truncate(string value, int limit, out bool truncated)
         {
             value = value ?? string.Empty;
             truncated = value.Length > limit;

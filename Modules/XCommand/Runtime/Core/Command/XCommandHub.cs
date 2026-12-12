@@ -129,15 +129,15 @@ namespace XFramework.Command
 
         private readonly List<XCommandRecord> s_Records = new List<XCommandRecord>();
         private readonly List<string> s_CommandHistory = new List<string>();
-        private readonly string s_HistoryEpoch = Guid.NewGuid().ToString("N");
         private long s_NextRecordId = 1;
-        private long s_HistoryRevision;
+        private readonly string historyEpoch = Guid.NewGuid().ToString("N");
+        private long historyRevision;
         private XCommandSource s_CurrentExecutionSource = XCommandSource.Api;
 
         public IReadOnlyList<XCommandRecord> Records => s_Records;
         public IReadOnlyList<string> CommandHistory => s_CommandHistory;
         public long LatestRecordId => s_NextRecordId - 1;
-        public string HistoryVersion => s_HistoryEpoch + ":" + s_HistoryRevision;
+        public string HistoryVersion => historyEpoch + ":" + historyRevision;
 
         public event Action<XCommandRecord> RecordAdded;
         public event Action<XCommandRecord> RecordUpdated;
@@ -145,6 +145,7 @@ namespace XFramework.Command
         public event Action CommandHistoryChanged;
         public event Action<XCommandSource> DisplayClearRequested;
         public event Action<XCommandSource> DisplayHistoryRequested;
+
         internal event Action CommandRuntimeResetRequested;
 
         public XCommandExecutionResult Execute(string commandLine, XCommandSource source = XCommandSource.Api)
@@ -154,8 +155,8 @@ namespace XFramework.Command
 
         public XCommandExecutionResult Execute(string commandLine, XCommandSource source, out long recordId)
         {
-            string normalizedCommandLine = commandLine?.Trim() ?? string.Empty;
             recordId = 0;
+            string normalizedCommandLine = commandLine?.Trim() ?? string.Empty;
             if (normalizedCommandLine.Length == 0)
             {
                 return XCommand.Registry.ExecuteCore(normalizedCommandLine);
@@ -178,7 +179,7 @@ namespace XFramework.Command
                 if (recordExecution)
                 {
                     record.Complete(result);
-                    s_HistoryRevision++;
+                    historyRevision++;
                     RecordUpdated?.Invoke(record);
                 }
                 return result;
@@ -218,7 +219,7 @@ namespace XFramework.Command
                     s_CommandHistory.Add(commandLine.Trim());
                 }
             }
-            s_HistoryRevision++;
+            historyRevision++;
             CommandHistoryChanged?.Invoke();
         }
 
@@ -264,21 +265,21 @@ namespace XFramework.Command
                 }
             }
             s_NextRecordId = latestRecordId + 1;
-            s_HistoryRevision++;
+            historyRevision++;
         }
 
         internal bool ExecuteHandler(string commandLine, XCommandSource source, CommandDelegate execute, out object value)
         {
-            if (!XCommand.IsEnabled)
-            {
-                value = "XCommand 已关闭。";
-                return false;
-            }
-
             string normalizedCommandLine = commandLine?.Trim() ?? string.Empty;
             if (normalizedCommandLine.Length == 0)
             {
                 value = null;
+                return false;
+            }
+
+            if (!XCommand.IsEnabled)
+            {
+                value = "XCommand 已关闭。";
                 return false;
             }
 
@@ -289,7 +290,7 @@ namespace XFramework.Command
                 bool succeeded = execute(normalizedCommandLine, out value);
                 stopwatch.Stop();
                 record.CompleteLegacy(succeeded, value, null, stopwatch.Elapsed.TotalMilliseconds);
-                s_HistoryRevision++;
+                historyRevision++;
                 RecordUpdated?.Invoke(record);
                 return succeeded;
             }
@@ -297,7 +298,7 @@ namespace XFramework.Command
             {
                 stopwatch.Stop();
                 record.CompleteLegacy(false, null, exception, stopwatch.Elapsed.TotalMilliseconds);
-                s_HistoryRevision++;
+                historyRevision++;
                 RecordUpdated?.Invoke(record);
                 throw;
             }
@@ -307,6 +308,7 @@ namespace XFramework.Command
         {
             var record = new XCommandRecord(s_NextRecordId++, DateTime.UtcNow, source, commandLine);
             s_Records.Add(record);
+            historyRevision++;
             s_CommandHistory.Insert(0, commandLine);
             if (s_CommandHistory.Count > COMMAND_HISTORY_LIMIT)
             {
@@ -320,7 +322,6 @@ namespace XFramework.Command
                 RecordsTrimmed?.Invoke(removedRecordId);
             }
 
-            s_HistoryRevision++;
             CommandHistoryChanged?.Invoke();
             RecordAdded?.Invoke(record);
             return record;

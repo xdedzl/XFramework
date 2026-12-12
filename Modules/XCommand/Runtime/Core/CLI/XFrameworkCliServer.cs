@@ -50,11 +50,11 @@ namespace XFramework.Command
         private int s_Port;
         private XFrameworkCliProcessType s_ProcessType;
         private string s_ProjectPath;
-        private volatile string s_InstanceId;
-        private volatile XFrameworkCliServerInfo s_ServerSnapshot;
-        private XFrameworkLanDiscovery s_LanDiscovery;
         private string s_RegistrationPath;
         private IXFrameworkCliOperationProvider s_OperationProvider;
+        private string instanceId;
+        private XFrameworkLanDiscovery lanDiscovery;
+        private volatile XFrameworkCliServerInfo pingServerInfo;
 
         public bool IsRunning => s_IsRunning;
         public int Port => s_Port;
@@ -74,18 +74,16 @@ namespace XFramework.Command
                     s_Port = ((IPEndPoint)listener.LocalEndpoint).Port;
                     s_ProcessType = processType;
                     s_ProjectPath = Path.GetFullPath(projectPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    s_InstanceId = CreateInstanceId();
+                    instanceId = CreateInstanceId();
+                    pingServerInfo = CreateServerInfo();
                     s_IsRunning = true;
-                    RefreshServerSnapshot();
-                    if (Application.isEditor || IsStandalonePlatform())
+#if UNITY_EDITOR || UNITY_STANDALONE
+                    WriteRegistration();
+#endif
+                    if (Application.platform == RuntimePlatform.WindowsEditor || Application.platform == RuntimePlatform.WindowsPlayer || Application.platform == RuntimePlatform.Android)
                     {
-                        WriteRegistration();
-                    }
-                    if (Application.platform == RuntimePlatform.WindowsEditor
-                        || Application.platform == RuntimePlatform.WindowsPlayer
-                        || Application.platform == RuntimePlatform.Android)
-                    {
-                        StartLanDiscovery();
+                        lanDiscovery = new XFrameworkLanDiscovery(CreateAnnouncement(), s_BackgroundErrors.Enqueue);
+                        lanDiscovery.Start();
                     }
                     s_ListenerThread = new Thread(ListenLoop) {
                         IsBackground = true,
@@ -95,12 +93,12 @@ namespace XFramework.Command
                 }
                 catch
                 {
-                    s_LanDiscovery?.Stop();
-                    s_LanDiscovery = null;
+                    lanDiscovery?.Stop();
+                    lanDiscovery = null;
+                    pingServerInfo = null;
                     s_IsRunning = false;
                     s_Listener = null;
                     s_Port = 0;
-                    s_ServerSnapshot = null;
                     listener.Stop();
                     throw;
                 }
@@ -112,6 +110,7 @@ namespace XFramework.Command
             TcpListener listener;
             Thread listenerThread;
             string registrationPath;
+            XFrameworkLanDiscovery discovery;
             lock (s_StateLock)
             {
                 if (!s_IsRunning)
@@ -120,15 +119,16 @@ namespace XFramework.Command
                 listener = s_Listener;
                 listenerThread = s_ListenerThread;
                 registrationPath = s_RegistrationPath;
+                discovery = lanDiscovery;
+                lanDiscovery = null;
                 s_Listener = null;
                 s_ListenerThread = null;
                 s_RegistrationPath = null;
+                pingServerInfo = null;
                 s_Port = 0;
             }
 
-            s_LanDiscovery?.Stop();
-            s_LanDiscovery = null;
-            s_ServerSnapshot = null;
+            discovery?.Stop();
             listener.Stop();
             if (listenerThread != null && listenerThread != Thread.CurrentThread)
                 listenerThread.Join(1000);
@@ -157,9 +157,10 @@ namespace XFramework.Command
 
         internal void Pump()
         {
-            if (s_IsRunning && s_ServerSnapshot != null && s_ServerSnapshot.isPlaying != Application.isPlaying)
+            XFrameworkCliServerInfo currentPingServerInfo = pingServerInfo;
+            if (currentPingServerInfo != null && currentPingServerInfo.isPlaying != Application.isPlaying)
             {
-                RefreshServerSnapshot();
+                pingServerInfo = CreateServerInfo();
             }
 
             while (s_BackgroundErrors.TryDequeue(out Exception backgroundError))
@@ -312,7 +313,8 @@ namespace XFramework.Command
                 CompleteRequest(pendingRequest, CreateErrorResponse(null, 4, "ProtocolError", "requestId cannot be empty."));
                 return;
             }
-            if (!string.IsNullOrEmpty(request.instanceId) && !string.Equals(request.instanceId, s_InstanceId, StringComparison.Ordinal))
+
+            if (!string.IsNullOrEmpty(request.instanceId) && !string.Equals(request.instanceId, instanceId, StringComparison.Ordinal))
             {
                 CompleteRequest(pendingRequest, CreateErrorResponse(request.requestId, 4, "TargetChanged", "The target Unity instance has changed."));
                 return;
@@ -321,19 +323,20 @@ namespace XFramework.Command
             switch (request.action?.Trim().ToLowerInvariant())
             {
                 case "ping":
-                    CompleteRequest(pendingRequest, CreateSuccessResponse(request.requestId, "XFramework CLI Server is ready."));
+                    CompleteRequest(pendingRequest, new XFrameworkCliResponse {
+                        protocolVersion = ProtocolVersion,
+                        requestId = request.requestId,
+                        exitCode = 0,
+                        status = "Succeeded",
+                        message = "XFramework CLI Server is ready.",
+                        server = pingServerInfo,
+                    });
                     break;
                 case "commands":
                     CompleteRequest(pendingRequest, CreateCommandsResponse(request));
                     break;
                 case "diagnostics":
                     CompleteRequest(pendingRequest, CreateDiagnosticsResponse(request.requestId));
-                    break;
-                case "execute":
-                    ExecuteCommand(pendingRequest);
-                    break;
-                case "wait-operation":
-                    WaitOperation(pendingRequest);
                     break;
                 case "history":
                     CompleteRequest(pendingRequest, CreateHistoryResponse(request));
@@ -343,6 +346,12 @@ namespace XFramework.Command
                     break;
                 case "history-input":
                     CompleteRequest(pendingRequest, CreateHistoryInputResponse(request));
+                    break;
+                case "execute":
+                    ExecuteCommand(pendingRequest);
+                    break;
+                case "wait-operation":
+                    WaitOperation(pendingRequest);
                     break;
                 default:
                     CompleteRequest(pendingRequest, CreateErrorResponse(request.requestId, 4, "ProtocolError", $"Unsupported action: {request.action}"));
@@ -354,13 +363,53 @@ namespace XFramework.Command
         {
             XFrameworkCliResponse response = CreateSuccessResponse(request.requestId, "Commands discovered.");
             response.commands = new List<XFrameworkCliCommandInfo>();
+            response.modes = new List<XFrameworkCliModeInfo>();
+            bool hasEditor = false, hasRuntime = false, hasBoth = false;
             IReadOnlyList<XCommandDescriptor> commands = request.includeHidden ? XCommand.Registry.Commands : XCommand.Registry.VisibleCommands;
             for (int i = 0; i < commands.Count; i++)
             {
                 XCommandDescriptor command = commands[i];
                 bool available = XCommand.Registry.CanExecute(command);
                 if (!request.availableOnly || available)
+                {
                     response.commands.Add(CreateCommandInfo(command));
+                    switch (command.Mode)
+                    {
+                        case XCommandMode.Editor:
+                            hasEditor = true;
+                            break;
+                        case XCommandMode.Runtime:
+                            hasRuntime = true;
+                            break;
+                        case XCommandMode.Both:
+                            hasBoth = true;
+                            break;
+                    }
+                }
+            }
+            if (hasEditor)
+            {
+                response.modes.Add(new XFrameworkCliModeInfo {
+                    mode = XCommandMode.Editor.ToString(),
+                    displayName = GetCommandModeDisplayName(XCommandMode.Editor),
+                    order = 0,
+                });
+            }
+            if (hasRuntime)
+            {
+                response.modes.Add(new XFrameworkCliModeInfo {
+                    mode = XCommandMode.Runtime.ToString(),
+                    displayName = GetCommandModeDisplayName(XCommandMode.Runtime),
+                    order = 1,
+                });
+            }
+            if (hasBoth)
+            {
+                response.modes.Add(new XFrameworkCliModeInfo {
+                    mode = XCommandMode.Both.ToString(),
+                    displayName = GetCommandModeDisplayName(XCommandMode.Both),
+                    order = 2,
+                });
             }
             return response;
         }
@@ -596,12 +645,15 @@ namespace XFramework.Command
             }
 
             response.operation = CreateOperationResponse(operation);
-            if (!request.waitForOperation || IsOperationCompleted(operation.State))
+            if (!request.waitForOperation)
             {
-                if (IsOperationCompleted(operation.State))
-                {
-                    ApplyOperation(response, operation);
-                }
+                CompleteRequest(pendingRequest, response);
+                return;
+            }
+
+            if (IsOperationCompleted(operation.State))
+            {
+                ApplyOperation(response, operation);
                 CompleteRequest(pendingRequest, response);
                 return;
             }
@@ -638,7 +690,6 @@ namespace XFramework.Command
 
             s_PendingOperations.Add(new PendingOperationResponse(pendingRequest, response, provider, request.operationId, now.AddSeconds(timeoutSeconds), now.AddSeconds(OperationRestoreGraceSeconds)));
         }
-
         private void UpdatePendingOperations()
         {
             DateTime now = DateTime.UtcNow;
@@ -811,6 +862,21 @@ namespace XFramework.Command
             return response;
         }
 
+        private static string GetCommandModeDisplayName(XCommandMode mode)
+        {
+            switch (mode)
+            {
+                case XCommandMode.Editor:
+                    return "编辑器";
+                case XCommandMode.Runtime:
+                    return "运行时";
+                case XCommandMode.Both:
+                    return "编辑器与运行时";
+                default:
+                    return mode.ToString();
+            }
+        }
+
         private XFrameworkCliCommandInfo CreateCommandInfo(XCommandDescriptor command)
         {
             bool available = XCommand.Registry.CanExecute(command);
@@ -822,6 +888,7 @@ namespace XFramework.Command
                 usage = command.Usage,
                 order = command.Order,
                 mode = command.Mode.ToString(),
+                displayType = command.DisplayType.ToString(),
                 available = available,
                 unavailableReason = available ? string.Empty : $"Command {command.Command} cannot execute while Unity is in {(Application.isPlaying ? "Runtime" : "Edit Mode")}.",
                 hasArgument = command.HasArgument,
@@ -829,7 +896,6 @@ namespace XFramework.Command
                 declaringType = command.DeclaringTypeName,
                 method = command.MethodName,
                 assembly = command.AssemblyName,
-                displayType = command.DisplayType.ToString(),
             };
         }
 
@@ -857,14 +923,46 @@ namespace XFramework.Command
             };
         }
 
-        private XFrameworkCliServerInfo CreateServerInfo()
+        private string CreateInstanceId()
         {
-            return s_ServerSnapshot ?? new XFrameworkCliServerInfo();
+            if (!string.IsNullOrEmpty(instanceId))
+            {
+                return instanceId;
+            }
+#if UNITY_EDITOR
+            const string key = "XFramework.Cli.InstanceId";
+            instanceId = UnityEditor.SessionState.GetString(key, string.Empty);
+            if (string.IsNullOrEmpty(instanceId))
+            {
+                instanceId = Guid.NewGuid().ToString("N");
+                UnityEditor.SessionState.SetString(key, instanceId);
+            }
+#else
+            instanceId = Guid.NewGuid().ToString("N");
+#endif
+            return instanceId;
         }
 
-        private void RefreshServerSnapshot()
+        private string CreateAnnouncement()
         {
-            s_ServerSnapshot = new XFrameworkCliServerInfo {
+            return new JObject {
+                ["type"] = "XFrameworkDiscovery",
+                ["discoveryVersion"] = 1,
+                ["instanceId"] = instanceId,
+                ["pid"] = Process.GetCurrentProcess().Id,
+                ["port"] = s_Port,
+            }.ToString(Formatting.None);
+        }
+
+        private XFrameworkCliServerInfo CreateServerInfo()
+        {
+            return new XFrameworkCliServerInfo {
+                instanceId = instanceId,
+                deviceId = SystemInfo.deviceUniqueIdentifier,
+                deviceName = SystemInfo.deviceName,
+                productName = Application.productName,
+                platform = Application.platform.ToString(),
+                appVersion = Application.version,
                 pid = Process.GetCurrentProcess().Id,
                 port = s_Port,
                 processStartTimeUtc = string.Empty,
@@ -873,50 +971,7 @@ namespace XFramework.Command
                 projectPath = s_ProjectPath,
                 dataPath = Application.dataPath,
                 isPlaying = Application.isPlaying,
-                instanceId = s_InstanceId,
-                deviceId = SystemInfo.deviceUniqueIdentifier,
-                deviceName = SystemInfo.deviceName,
-                productName = Application.productName,
-                platform = Application.platform.ToString(),
-                appVersion = Application.version,
             };
-        }
-
-        private string CreateInstanceId()
-        {
-#if UNITY_EDITOR
-            const string key = "XFramework.Command.InstanceId";
-            string existing = UnityEditor.SessionState.GetString(key, string.Empty);
-            if (!string.IsNullOrEmpty(existing))
-            {
-                return existing;
-            }
-            string created = Guid.NewGuid().ToString("N");
-            UnityEditor.SessionState.SetString(key, created);
-            return created;
-#else
-            return Guid.NewGuid().ToString("N");
-#endif
-        }
-
-        private bool IsStandalonePlatform()
-        {
-            return Application.platform == RuntimePlatform.WindowsPlayer
-                || Application.platform == RuntimePlatform.OSXPlayer
-                || Application.platform == RuntimePlatform.LinuxPlayer;
-        }
-
-        private void StartLanDiscovery()
-        {
-            string announcement = JsonConvert.SerializeObject(new {
-                type = "XFrameworkDiscovery",
-                discoveryVersion = 1,
-                instanceId = s_InstanceId,
-                pid = Process.GetCurrentProcess().Id,
-                port = s_Port,
-            }, Formatting.None, s_JsonSettings);
-            s_LanDiscovery = new XFrameworkLanDiscovery(announcement, exception => s_BackgroundErrors.Enqueue(exception));
-            s_LanDiscovery.Start();
         }
 
         private void CompleteRequest(PendingRequest pendingRequest, XFrameworkCliResponse response)
@@ -973,23 +1028,23 @@ namespace XFramework.Command
         {
             public int protocolVersion;
             public string requestId;
+            public string instanceId;
             public string action;
             public string commandLine;
+            public string source;
+            public string historyVersion;
+            public long afterRecordId;
+            public int pageSize;
+            public long recordId;
+            public string recordField;
+            public int textOffset;
+            public int historyIndex;
             public long operationId;
             public bool waitForOperation;
             public double timeoutSeconds;
             public bool confirm;
             public bool availableOnly;
             public bool includeHidden;
-            public string instanceId;
-            public string source;
-            public string historyVersion;
-            public long afterRecordId;
-            public int pageSize;
-            public long recordId;
-            public int textOffset;
-            public string recordField;
-            public int historyIndex;
         }
 
         private sealed class XFrameworkCliResponse
@@ -1006,6 +1061,7 @@ namespace XFramework.Command
             public XFrameworkCliOperationResponse operation;
             public XFrameworkCliServerInfo server;
             public List<XFrameworkCliCommandInfo> commands;
+            public List<XFrameworkCliModeInfo> modes;
             public List<XFrameworkCliDiagnosticInfo> diagnostics;
             public long recordId;
             public string historyVersion;
@@ -1013,50 +1069,13 @@ namespace XFramework.Command
             public int recordLimit;
             public int recordCount;
             public int commandHistoryCount;
-            public long nextRecordId;
+            public int historyIndex;
             public bool hasMore;
-            public List<string> commandHistory;
-            public List<XFrameworkCliRecordInfo> records;
+            public long nextRecordId;
             public string recordText;
             public int textLength;
-            public int historyIndex;
-        }
-
-        private sealed class XFrameworkCliServerInfo
-        {
-            public int pid;
-            public int port;
-            public string processStartTimeUtc;
-            public long processStartTimeUtcTicks;
-            public string processType;
-            public string projectPath;
-            public string dataPath;
-            public bool isPlaying;
-            public string instanceId;
-            public string deviceId;
-            public string deviceName;
-            public string productName;
-            public string platform;
-            public string appVersion;
-        }
-
-        private sealed class XFrameworkCliCommandInfo
-        {
-            public string command;
-            public string name;
-            public string category;
-            public string description;
-            public string usage;
-            public int order;
-            public string mode;
-            public bool available;
-            public string unavailableReason;
-            public bool hasArgument;
-            public bool requireConfirmation;
-            public string declaringType;
-            public string method;
-            public string assembly;
-            public string displayType;
+            public List<XFrameworkCliRecordInfo> records;
+            public List<string> commandHistory;
         }
 
         private sealed class XFrameworkCliRecordInfo
@@ -1076,6 +1095,50 @@ namespace XFramework.Command
             public int outputLength;
             public string exception;
             public int exceptionLength;
+        }
+
+        private sealed class XFrameworkCliServerInfo
+        {
+            public string instanceId;
+            public string deviceId;
+            public string deviceName;
+            public string productName;
+            public string platform;
+            public string appVersion;
+            public int pid;
+            public int port;
+            public string processStartTimeUtc;
+            public long processStartTimeUtcTicks;
+            public string processType;
+            public string projectPath;
+            public string dataPath;
+            public bool isPlaying;
+        }
+
+        private sealed class XFrameworkCliCommandInfo
+        {
+            public string command;
+            public string name;
+            public string category;
+            public string description;
+            public string usage;
+            public int order;
+            public string mode;
+            public string displayType;
+            public bool available;
+            public string unavailableReason;
+            public bool hasArgument;
+            public bool requireConfirmation;
+            public string declaringType;
+            public string method;
+            public string assembly;
+        }
+
+        private sealed class XFrameworkCliModeInfo
+        {
+            public string mode;
+            public string displayName;
+            public int order;
         }
 
         private sealed class XFrameworkCliDiagnosticInfo
