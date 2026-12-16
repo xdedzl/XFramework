@@ -334,6 +334,22 @@ ResourceManager.Instance.Release(bullet);
   ```
   `Allocate<EnemyEntity>()` 会自动分配 `EnemyLogicEntity`。直接继承非泛型 `Entity` 的 View 使用基础 `LogicEntity`。
 - **Prefab 组件约束**：Prefab 根节点没有 `Entity` 时会添加请求的精确 View 类型；已经存在不同类型或多个 `Entity` 时会直接报错，不会追加、删除或替换组件。
+- **逻辑组件**：`LogicEntity` 可按具体类型挂载 `LogicEntityComponent`，同一类型只能有一个实例，组件实例移除后不能复用。
+  ```csharp
+  public sealed class MoveComponent : LogicEntityComponent
+  {
+      private readonly float m_Speed;
+      public MoveComponent(float speed) { m_Speed = speed; }
+
+      protected override void OnUpdate() { /* 使用 m_Speed 与 Owner.Data */ }
+  }
+
+  MoveComponent move = logic.AddComponent(new MoveComponent(3f));
+  move.IsEnabled = false;
+  move.IsEnabled = true;
+  logic.RemoveComponent(move);
+  ```
+  挂载后依次执行 `OnInitialize`、`OnEnable`，之后启用期间更新；禁用只停止更新，恢复不会重复初始化。移除时执行 `OnDisable`（若启用）和 `OnDestroy`。构造参数保存组件私有配置，实体共享输入读取 `Owner.Data`。组件可能在 View 绑定前初始化，`OnInitialize`、`OnEnable` 不得依赖 `View`；依赖 View 分配的逻辑放在 `Entity.OnAllocate`。组件更新与清理由 `EntityManager` 独立驱动，派生类覆写 `OnCreate/OnUpdate/OnDestroy` 时不需要调用 `base`。
 - **职责边界**：`EntityManager` 不维护 Entity 之间的逻辑父子关系。GameObject 的表现层级直接使用 `Transform` 或业务挂点系统；需要独立于模型存在的逻辑实体关系，应由游戏逻辑层的数据系统维护。
 
 ### 3.3 UI 界面系统 (UIManager)

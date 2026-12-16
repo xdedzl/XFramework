@@ -216,8 +216,10 @@ namespace XFramework.Entity
                 UnbindView(logic, view);
             }
 
+            logic.BeginDestroy();
             UnregisterLogic(logic);
             logic.OnDestroy();
+            logic.DestroyComponents();
             return true;
         }
 
@@ -404,6 +406,7 @@ namespace XFramework.Entity
                 if (m_LogicEntityDic.ContainsValue(logic))
                 {
                     logic.OnUpdate();
+                    logic.UpdateComponents();
                 }
             }
 
@@ -456,7 +459,9 @@ namespace XFramework.Entity
             }
             catch
             {
+                logic.BeginDestroy();
                 UnregisterLogic(logic);
+                logic.DestroyComponents();
                 throw;
             }
         }

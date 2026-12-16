@@ -2,27 +2,6 @@
 
 namespace XFramework.Entity
 {
-    public class LogicEntity
-    {
-        public string Id { get; internal set; }
-
-        public string Alias { get; internal set; }
-
-        public string ContainerName { get; internal set; }
-
-        public IEntityData Data { get; internal set; }
-
-        public Entity View { get; internal set; }
-
-        public bool IsValid => EntityManager.Instance.IsEntityValid(Id);
-
-        public virtual void OnCreate() { }
-
-        public virtual void OnUpdate() { }
-
-        public virtual void OnDestroy() { }
-    }
-
     /// <summary>
     /// 单位实体
     /// </summary>
