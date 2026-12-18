@@ -53,26 +53,26 @@ namespace XFramework
     {
         private const float DefaultBgmFadeDuration = 0.8f;
 
-        private sealed class AudioEntity : Entity.Entity, IAudioPlayback
+        private sealed class AudioLogicEntity : LogicEntity, IAudioPlayback
         {
             private AudioSource source;
             private ITask xTask;
         
             public bool isPlaying => source.isPlaying;
 
-            public override void OnInit()
+            public override void OnViewAttach()
             {
-                source = GetComponent<AudioSource>();
+                source = View.GetComponent<AudioSource>();
             }
 
-            public override void OnAllocate(IEntityData entityData)
+            public override void OnAllocate()
             {
-                gameObject.SetActive(true);
+                View.GameObject.SetActive(true);
             }
 
             public override void OnRecycle()
             {
-                gameObject.SetActive(false);
+                View.GameObject.SetActive(false);
                 xTask?.Stop();
                 xTask = null;
                 source.Stop();
@@ -87,7 +87,7 @@ namespace XFramework
             {
                 if (IsValid)
                 {
-                    Recycle();
+                    EntityManager.Instance.Recycle(this);
                 }
             }
 
@@ -105,7 +105,7 @@ namespace XFramework
                 var next = xTask.ContinueWith(() =>
                 {
                     xTask = null;
-                    Recycle();
+                    EntityManager.Instance.Recycle(this);
                 });
                 return next;
             }
@@ -115,7 +115,7 @@ namespace XFramework
                 xTask?.Stop();
                 xTask = null;
             
-                transform.position = position;
+                View.Transform.position = position;
                 source.clip = clip;
                 source.volume = volume;
                 source.pitch = pitch;
@@ -128,7 +128,7 @@ namespace XFramework
                 var next = xTask.ContinueWith(() =>
                 {
                     xTask = null;
-                    Recycle();
+                    EntityManager.Instance.Recycle(this);
                 });
                 return next;
             }
@@ -169,7 +169,7 @@ namespace XFramework
             // SoundManager is a runtime-persistent module. Keep its entity template
             // outside the lobby/battle scene lifecycle so scene switches cannot destroy it.
             GameObject.DontDestroyOnLoad(res);
-            EntityManager.Instance.AddTemplate<AudioEntity>("SoundManager_Audio", res);
+            ResourceManager.Instance.AddResource("SoundManager_Audio", res);
         }
 
         /// <summary>
@@ -354,7 +354,7 @@ namespace XFramework
             }
             else
             {
-                var audioEntity = EntityManager.Instance.Allocate<AudioEntity>("SoundManager_Audio");
+                var audioEntity = EntityManager.Instance.Allocate<AudioLogicEntity>("SoundManager_Audio");
                 audioEntity.Play(clip, volume, pitch);
                 return audioEntity;
             }
@@ -375,7 +375,7 @@ namespace XFramework
             }
             else
             {
-                var audioEntity = EntityManager.Instance.Allocate<AudioEntity>("SoundManager_Audio");
+                var audioEntity = EntityManager.Instance.Allocate<AudioLogicEntity>("SoundManager_Audio");
                 audioEntity.Play3D(clip, position, minDistance, maxDistance, volume, pitch);
                 return audioEntity;
             }
@@ -412,7 +412,8 @@ namespace XFramework
             m_ManualBgmOverride = false;
             StopBgmInternal(0f);
             m_ActiveBgmVolumes.Clear();
-            EntityManager.Instance.RemoveTemplate("SoundManager_Audio");
+            EntityManager.Instance.RecycleAll<AudioLogicEntity>();
+            ResourceManager.Instance.RemoveResource("SoundManager_Audio");
         }
 
         private void RefreshAreaBgm(bool forceReplay)

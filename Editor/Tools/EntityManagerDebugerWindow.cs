@@ -5,7 +5,6 @@ using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using XFramework.Entity;
-using EntityComponent = XFramework.Entity.Entity;
 #pragma warning disable CS0618 // Type or member is obsolete
 
 namespace XFramework.Editor
@@ -639,7 +638,6 @@ namespace XFramework.Editor
             VisualElement section = CreateSection("Object", marginBottom: 12f);
             section.Add(CreateEntityInfoRow("Logic", entry.LogicType != null ? entry.LogicType.FullName : "-"));
             section.Add(CreateEntityInfoRow("Data", entry.DataType != null ? entry.DataType.FullName : "-"));
-            section.Add(CreateObjectFieldRow("Entity", typeof(EntityComponent), entry.Entity));
             section.Add(CreateObjectFieldRow("GameObject", typeof(GameObject), entry.GameObject));
             section.Add(CreateEntityInfoRow("Hierarchy", entry.GameObject != null ? GetHierarchyPath(entry.GameObject) : "-"));
             return section;
@@ -652,7 +650,6 @@ namespace XFramework.Editor
             section.Add(CreateEntityInfoRow("Container", entry.ContainerName));
             section.Add(CreateEntityInfoRow("Alias", FormatEmpty(entry.Alias)));
             section.Add(CreateEntityInfoRow("Logic Type", entry.LogicType != null ? entry.LogicType.FullName : "-"));
-            section.Add(CreateEntityInfoRow("View Type", entry.EntityType != null ? entry.EntityType.FullName : "-"));
             section.Add(CreateEntityInfoRow("Data Type", entry.DataType != null ? entry.DataType.FullName : "-"));
             section.Add(CreateEntityInfoRow("Name", FormatEmpty(entry.Name)));
             section.Add(CreateEntityInfoRow("Status", GetStatusText(entry)));
@@ -875,8 +872,6 @@ namespace XFramework.Editor
                 || Contains(entry.LogicType != null ? entry.LogicType.FullName : string.Empty, search)
                 || Contains(entry.DataType != null ? entry.DataType.Name : string.Empty, search)
                 || Contains(entry.DataType != null ? entry.DataType.FullName : string.Empty, search)
-                || Contains(entry.EntityType != null ? entry.EntityType.Name : string.Empty, search)
-                || Contains(entry.EntityType != null ? entry.EntityType.FullName : string.Empty, search)
                 || Contains(entry.GameObject != null ? entry.GameObject.name : string.Empty, search);
         }
 
@@ -888,9 +883,9 @@ namespace XFramework.Editor
 
         private static string GetStatusText(EntityDebugSnapshot entry)
         {
-            if (entry.Entity == null || entry.GameObject == null)
+            if (entry.GameObject == null)
             {
-                return "失效";
+                return "无视图";
             }
 
             if (entry.ActiveInHierarchy)
@@ -903,9 +898,9 @@ namespace XFramework.Editor
 
         private static Color GetStatusColor(EntityDebugSnapshot entry)
         {
-            if (entry.Entity == null || entry.GameObject == null)
+            if (entry.GameObject == null)
             {
-                return new Color(1f, 0.48f, 0.42f);
+                return new Color(0.62f, 0.68f, 0.76f);
             }
 
             if (entry.ActiveInHierarchy)
@@ -976,8 +971,7 @@ namespace XFramework.Editor
 
         private static string FormatTypePair(EntityDebugSnapshot entry)
         {
-            string logicType = entry.LogicType != null ? entry.LogicType.Name : "-";
-            return entry.EntityType != null ? $"{logicType} / {entry.EntityType.Name}" : logicType;
+            return entry.LogicType != null ? entry.LogicType.Name : "-";
         }
 
         private static string FormatBool(bool value)

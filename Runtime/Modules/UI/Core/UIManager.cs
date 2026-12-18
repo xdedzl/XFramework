@@ -136,6 +136,7 @@ namespace XFramework.UI
         
         private GameObject m_TipsPrefab;
         private RectTransform tipsRoot;
+        private bool m_TipsTemplateInitialized;
 
         /// <summary>
         /// 框架自动加载的 UGUI 根节点（含 Canvas 与 EventSystem），生命周期跟随 UIManager。
@@ -987,9 +988,9 @@ namespace XFramework.UI
 
         private void ShowTip(string content, Vector2 position, Color color, Transform parent, float scale = 1f)
         {
-            var entity = EntityManager.Instance.Allocate<TipEntity>("ui-tip-entity");
-            entity.transform.SetParent(parent);
-            entity.position = position;
+            var entity = EntityManager.Instance.Allocate<TipLogicEntity>("ui-tip-entity");
+            entity.View.Transform.SetParent(parent);
+            entity.View.Transform.position = position;
             entity.scale = scale;
             entity.text = content;
             entity.color = color;
@@ -997,8 +998,9 @@ namespace XFramework.UI
 
         private void InitTipsTemplate()
         {
-            if(!EntityManager.Instance.ContainsTemplate("ui-tip-entity"))
+            if(!m_TipsTemplateInitialized)
             {
+                m_TipsTemplateInitialized = true;
                 // 飘字挂在 Canvas 的第一个子节点下，渲染在所有面板分组之下
                 tipsRoot = new GameObject("TipsRoot", typeof(RectTransform)).GetComponent<RectTransform>();
                 tipsRoot.SetParent(canvasTransform, false);
@@ -1014,7 +1016,7 @@ namespace XFramework.UI
                 tmp.alignment = TextAlignmentOptions.Center;
 
                 tmp.transform.position = new Vector3(0, 999999, 0);
-                EntityManager.Instance.AddTemplate<TipEntity>("ui-tip-entity", root, "");
+                ResourceManager.Instance.AddResource("ui-tip-entity", root);
             }
         }
 
@@ -1064,7 +1066,9 @@ namespace XFramework.UI
             m_OnDisplayPanelDic.Clear();
             m_PanelCloseCallbacks.Clear();
             m_Tag2Handler.Clear();
-            EntityManager.Instance.RemoveTemplate("ui-tip-entity");
+            EntityManager.Instance.RecycleAll<TipLogicEntity>();
+            ResourceManager.Instance.RemoveResource("ui-tip-entity");
+            m_TipsTemplateInitialized = false;
 
             if (m_UGUIRoot != null)
             {

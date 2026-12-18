@@ -1,16 +1,15 @@
-using UnityEngine;
 namespace XFramework.Entity
 {
-    public class CommonEntity : Entity<LogicEntity>
+    public sealed class CommonLogicEntity : LogicEntity
     {
-        public override void OnAllocate(IEntityData entityData)
+        public override void OnAllocate()
         {
-            gameObject.SetActive(true);
+            View.GameObject.SetActive(true);
         }
 
         public override void OnRecycle()
         {
-            gameObject.SetActive(false);
+            View.GameObject.SetActive(false);
         }
     }
 }

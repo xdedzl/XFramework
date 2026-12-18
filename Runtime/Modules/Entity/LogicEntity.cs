@@ -9,17 +9,25 @@ namespace XFramework.Entity
 
         public string Alias { get; internal set; }
 
-        public string ContainerName { get; internal set; }
-
         public IEntityData Data { get; internal set; }
 
-        public Entity View { get; internal set; }
+        public EntityViewComponent View => TryGetComponent(out EntityViewComponent view) ? view : null;
 
         public bool IsValid => EntityManager.Instance.IsEntityValid(Id);
 
         public virtual void OnCreate() { }
 
+        public virtual void OnViewAttach() { }
+
+        public virtual void OnViewDetach() { }
+
+        public virtual void OnAllocate() { }
+
         public virtual void OnUpdate() { }
+
+        public virtual void OnRecycle() { }
+
+        public virtual void OnRelease() { }
 
         public virtual void OnDestroy() { }
 
@@ -68,6 +76,11 @@ namespace XFramework.Entity
             m_ComponentOrder.Add(component);
             component.Attach(this);
             component.Enable();
+            if (View != null && component is not EntityViewComponent)
+            {
+                component.NotifyViewAttach();
+            }
+
             return component;
         }
 
@@ -116,14 +129,26 @@ namespace XFramework.Entity
                 return false;
             }
 
-            m_Components.Remove(type);
-            m_ComponentOrder.Remove(component);
+            if (View != null)
+            {
+                if (component is EntityViewComponent)
+                {
+                    NotifyViewDetach();
+                }
+                else
+                {
+                    component.NotifyViewDetach();
+                }
+            }
+
             if (component.IsEnabled)
             {
                 component.Disable();
             }
 
             component.Detach();
+            m_Components.Remove(type);
+            m_ComponentOrder.Remove(component);
             return true;
         }
 
@@ -171,6 +196,49 @@ namespace XFramework.Entity
             m_IsDestroying = true;
         }
 
+        internal void NotifyViewAttach()
+        {
+            if (View == null)
+            {
+                return;
+            }
+
+            LogicEntityComponent[] components = m_ComponentOrder != null
+                ? m_ComponentOrder.ToArray()
+                : Array.Empty<LogicEntityComponent>();
+            OnViewAttach();
+            for (int i = 0; i < components.Length; i++)
+            {
+                LogicEntityComponent component = components[i];
+                if (component.IsAttached && component is not EntityViewComponent)
+                {
+                    component.NotifyViewAttach();
+                }
+            }
+        }
+
+        internal void NotifyViewDetach()
+        {
+            if (View == null)
+            {
+                return;
+            }
+
+            LogicEntityComponent[] components = m_ComponentOrder != null
+                ? m_ComponentOrder.ToArray()
+                : Array.Empty<LogicEntityComponent>();
+            for (int i = 0; i < components.Length; i++)
+            {
+                LogicEntityComponent component = components[i];
+                if (component.IsAttached && component is not EntityViewComponent)
+                {
+                    component.NotifyViewDetach();
+                }
+            }
+
+            OnViewDetach();
+        }
+
         internal void DestroyComponents()
         {
             if (m_ComponentOrder != null)
@@ -183,6 +251,8 @@ namespace XFramework.Entity
                         component.Disable();
                     }
                 }
+
+                NotifyViewDetach();
 
                 for (int i = m_ComponentOrder.Count - 1; i >= 0; i--)
                 {
@@ -240,5 +310,10 @@ namespace XFramework.Entity
                 throw new XFrameworkException($"[Entity] Entity {Id} is being destroyed and no longer accepts component lifecycle changes.");
             }
         }
+    }
+
+    public abstract class LogicEntity<TData> : LogicEntity where TData : IEntityData
+    {
+        public new TData Data => (TData)base.Data;
     }
 }

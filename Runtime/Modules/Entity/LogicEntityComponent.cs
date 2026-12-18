@@ -53,6 +53,10 @@ namespace XFramework.Entity
         /// </summary>
         protected virtual void OnEnable() { }
 
+        protected virtual void OnViewAttach() { }
+
+        protected virtual void OnViewDetach() { }
+
         /// <summary>
         /// 禁用或销毁前调用。
         /// </summary>
@@ -73,6 +77,26 @@ namespace XFramework.Entity
         internal void Update()
         {
             OnUpdate();
+        }
+
+        internal void NotifyViewAttach()
+        {
+            if (!IsAttached)
+            {
+                return;
+            }
+
+            OnViewAttach();
+        }
+
+        internal void NotifyViewDetach()
+        {
+            if (!IsAttached)
+            {
+                return;
+            }
+
+            OnViewDetach();
         }
 
         internal void Enable()

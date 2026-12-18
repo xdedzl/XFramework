@@ -14,10 +14,12 @@ namespace XFramework.Resource
         {
             private readonly Dictionary<UObject, UObject> m_InstanceToAsset = new ();                   // 实例到原始资源对象的映射
             private readonly Dictionary<UObject, string> m_InstanceToAssetName = new ();                // 实例到资源名的映射
+            private readonly Dictionary<UObject, string> m_InstanceToPoolKey = new ();                  // 实例到对象池分组的映射
+            private readonly HashSet<UObject> m_ManualAssetInstances = new ();                          // 由手动资源实例化出的对象
             private readonly Dictionary<GameObject, UObject> m_GameObjectToInstance = new ();           // GameObject到实际实例对象的映射，兼容Component实例
 
             private readonly HashSet<UObject> m_PooledInstances = new ();                               // 当前由对象池托管的实例集合
-            private readonly Dictionary<string, Queue<UObject>> m_FreeInstances = new ();               // 资源名到空闲实例队列的映射
+            private readonly Dictionary<string, Queue<UObject>> m_FreeInstances = new ();               // 对象池分组到空闲实例队列的映射
             private readonly Dictionary<UObject, float> m_InstanceToFreeTime = new ();                  // 空闲实例进入对象池时的时间
             private readonly LinkedList<UObject> m_InstanceLruList = new();                             // 空闲实例的LRU链表，头部最早释放
             private readonly Dictionary<UObject, LinkedListNode<UObject>> m_InstanceLruNodes = new();   // 空闲实例到LRU节点的映射，用于O(1)移除
@@ -25,6 +27,7 @@ namespace XFramework.Resource
             private const float PooledInstanceExpireTime = 60f;  // 对象池中空闲对象的过期时间（秒）
             private const int MaxCleanupPerFrame = 5;            // 每帧最多清理的过期对象数量
             
+            private readonly ResourceManager m_ResourceManager;
             private readonly IResourceLoadHelper m_LoadHelper;
             private Transform m_NormalInstanceRoot;
             private Transform m_PooledActiveRoot;
@@ -34,8 +37,9 @@ namespace XFramework.Resource
             private Transform PooledActiveRoot => m_PooledActiveRoot ??= CreateRoot("ResourceManager_PooledActiveInstances");
             private Transform PooledFreeRoot => m_PooledFreeRoot ??= CreateRoot("ResourceManager_PooledFreeInstances");
             
-            public ResourceInstantiateHelper(IResourceLoadHelper loadHelper)
+            public ResourceInstantiateHelper(ResourceManager resourceManager, IResourceLoadHelper loadHelper)
             {
+                m_ResourceManager = resourceManager;
                 m_LoadHelper = loadHelper;
             }
             
@@ -50,9 +54,18 @@ namespace XFramework.Resource
             /// <returns>资源的实例</returns>
             public T Instantiate<T>(string assetName, Vector3 position, Quaternion quaternion, Transform parent) where T : UObject
             {
+                string poolKey = m_ResourceManager.GetPoolKey(assetName);
+                if (m_ResourceManager.TryGetManualResource(assetName, out UObject manualResource))
+                {
+                    T manualAsset = manualResource as T;
+                    T manualObj = UObject.Instantiate<T>(manualAsset, position, quaternion, parent ?? NormalInstanceRoot);
+                    RecordInstance(assetName, poolKey, manualAsset, manualObj, false, true);
+                    return manualObj;
+                }
+
                 T asset = m_LoadHelper.Load<T>(assetName);
                 T obj = UObject.Instantiate<T>(asset, position, quaternion, parent ?? NormalInstanceRoot);
-                RecordInstance(assetName, asset, obj, false);
+                RecordInstance(assetName, poolKey, asset, obj, false, false);
                 return obj;
             }
 
@@ -67,12 +80,22 @@ namespace XFramework.Resource
             /// <param name="callBack">实例化完成回调，success 表示是否成功</param>
             public void InstantiateAsync<T>(string assetName, Vector3 position, Quaternion quaternion, Transform parent, LoadAssetDelegate<T> callBack) where T : UObject
             {
+                string poolKey = m_ResourceManager.GetPoolKey(assetName);
+                if (m_ResourceManager.TryGetManualResource(assetName, out UObject manualResource))
+                {
+                    T manualAsset = manualResource as T;
+                    T manualObj = UObject.Instantiate(manualAsset, position, quaternion, parent ?? NormalInstanceRoot);
+                    RecordInstance(assetName, poolKey, manualAsset, manualObj, false, true);
+                    callBack?.Invoke(true, manualObj);
+                    return;
+                }
+
                 m_LoadHelper.LoadAsync<T>(assetName, (success, asset) =>
                 {
                     if (success)
                     {
                         T obj = UObject.Instantiate(asset, position, quaternion, parent ?? NormalInstanceRoot);
-                        RecordInstance(assetName, asset, obj, false);
+                        RecordInstance(assetName, poolKey, asset, obj, false, false);
                         callBack?.Invoke(true, obj);
                     }
                     else
@@ -107,47 +130,25 @@ namespace XFramework.Resource
             /// <returns>资源的实例</returns>
             public T InstantiateByPool<T>(string assetName, Vector3 position, Quaternion quaternion, Transform parent) where T : UObject
             {
-                // 先尝试从空闲池中获取
-                if (m_FreeInstances.TryGetValue(assetName, out var queue) && queue.Count > 0)
+                string poolKey = m_ResourceManager.GetPoolKey(assetName);
+                if (TryTakeFromPool(poolKey, position, quaternion, parent, out T pooled))
                 {
-                    var instance = queue.Dequeue();
-                    
-                    // 从LRU列表中移除
-                    var node = m_InstanceLruNodes[instance];
-                    m_InstanceLruList.Remove(node);
-                    m_InstanceLruNodes.Remove(instance);
-                    m_InstanceToFreeTime.Remove(instance);
-                    
-                    // 设置位置、旋转和父物体
-                    if (instance is GameObject go)
-                    {
-                        go.transform.SetParent(parent ?? PooledActiveRoot);
-                        go.transform.position = position;
-                        go.transform.rotation = quaternion;
-                        go.SetActive(true);
-                    }
-                    else if (instance is Component comp)
-                    {
-                        comp.transform.SetParent(parent ?? PooledActiveRoot);
-                        comp.transform.position = position;
-                        comp.transform.rotation = quaternion;
-                        comp.gameObject.SetActive(true);
-                    }
-                    
-                    return instance as T;
+                    return pooled;
                 }
-                
-                
+
+                if (m_ResourceManager.TryGetManualResource(assetName, out UObject manualResource))
+                {
+                    T manualAsset = manualResource as T;
+                    T manualObj = UObject.Instantiate(manualAsset, position, quaternion, parent ?? PooledActiveRoot);
+                    RecordInstance(assetName, poolKey, manualAsset, manualObj, true, true);
+                    EnsureFreeQueue(poolKey);
+                    return manualObj;
+                }
+
                 T asset = m_LoadHelper.Load<T>(assetName);
-                
                 T obj = UObject.Instantiate(asset, position, quaternion, parent ?? PooledActiveRoot);
-                RecordInstance(assetName, asset, obj, true);
-                        
-                // 确保有对应的空闲队列
-                if (!m_FreeInstances.ContainsKey(assetName))
-                {
-                    m_FreeInstances[assetName] = new Queue<UObject>();
-                }
+                RecordInstance(assetName, poolKey, asset, obj, true, false);
+                EnsureFreeQueue(poolKey);
                 return obj;
             }
             
@@ -162,51 +163,31 @@ namespace XFramework.Resource
             /// <param name="callBack">实例化完成回调，success 表示是否成功</param>
             public void InstantiateAsyncByPool<T>(string assetName, Vector3 position, Quaternion quaternion, Transform parent, LoadAssetDelegate<T> callBack) where T : UObject
             {
-                // 先尝试从空闲池中获取
-                if (m_FreeInstances.TryGetValue(assetName, out var queue) && queue.Count > 0)
+                string poolKey = m_ResourceManager.GetPoolKey(assetName);
+                if (TryTakeFromPool(poolKey, position, quaternion, parent, out T pooled))
                 {
-                    var instance = queue.Dequeue();
-                    
-                    // 从LRU列表中移除
-                    var node = m_InstanceLruNodes[instance];
-                    m_InstanceLruList.Remove(node);
-                    m_InstanceLruNodes.Remove(instance);
-                    m_InstanceToFreeTime.Remove(instance);
-                    
-                    // 设置位置、旋转和父物体
-                    if (instance is GameObject go)
-                    {
-                        go.transform.SetParent(parent ?? PooledActiveRoot);
-                        go.transform.position = position;
-                        go.transform.rotation = quaternion;
-                        go.SetActive(true);
-                    }
-                    else if (instance is Component comp)
-                    {
-                        comp.transform.SetParent(parent ?? PooledActiveRoot);
-                        comp.transform.position = position;
-                        comp.transform.rotation = quaternion;
-                        comp.gameObject.SetActive(true);
-                    }
-                    
-                    callBack?.Invoke(true, instance as T);
+                    callBack?.Invoke(true, pooled);
                     return;
                 }
-                
+
+                if (m_ResourceManager.TryGetManualResource(assetName, out UObject manualResource))
+                {
+                    T manualAsset = manualResource as T;
+                    T manualObj = UObject.Instantiate(manualAsset, position, quaternion, parent ?? PooledActiveRoot);
+                    RecordInstance(assetName, poolKey, manualAsset, manualObj, true, true);
+                    EnsureFreeQueue(poolKey);
+                    callBack?.Invoke(true, manualObj);
+                    return;
+                }
+
                 // 池中没有可用实例，异步加载并创建新的
                 m_LoadHelper.LoadAsync<T>(assetName, (success, asset) =>
                 {
                     if (success)
                     {
                         T obj = UObject.Instantiate(asset, position, quaternion, parent ?? PooledActiveRoot);
-                        RecordInstance(assetName, asset, obj, true);
-                        
-                        // 确保有对应的空闲队列
-                        if (!m_FreeInstances.ContainsKey(assetName))
-                        {
-                            m_FreeInstances[assetName] = new Queue<UObject>();
-                        }
-                        
+                        RecordInstance(assetName, poolKey, asset, obj, true, false);
+                        EnsureFreeQueue(poolKey);
                         callBack?.Invoke(true, obj);
                     }
                     else
@@ -228,6 +209,47 @@ namespace XFramework.Resource
                     task.SetResult(success ? instance : null);
                 });
                 return task;
+            }
+
+            private bool TryTakeFromPool<T>(string poolKey, Vector3 position, Quaternion quaternion, Transform parent, out T result) where T : UObject
+            {
+                if (!m_FreeInstances.TryGetValue(poolKey, out Queue<UObject> queue) || queue.Count == 0)
+                {
+                    result = null;
+                    return false;
+                }
+
+                UObject instance = queue.Dequeue();
+                LinkedListNode<UObject> node = m_InstanceLruNodes[instance];
+                m_InstanceLruList.Remove(node);
+                m_InstanceLruNodes.Remove(instance);
+                m_InstanceToFreeTime.Remove(instance);
+
+                if (instance is GameObject go)
+                {
+                    go.transform.SetParent(parent ?? PooledActiveRoot);
+                    go.transform.position = position;
+                    go.transform.rotation = quaternion;
+                    go.SetActive(true);
+                }
+                else if (instance is Component comp)
+                {
+                    comp.transform.SetParent(parent ?? PooledActiveRoot);
+                    comp.transform.position = position;
+                    comp.transform.rotation = quaternion;
+                    comp.gameObject.SetActive(true);
+                }
+
+                result = instance as T;
+                return true;
+            }
+
+            private void EnsureFreeQueue(string poolKey)
+            {
+                if (!m_FreeInstances.ContainsKey(poolKey))
+                {
+                    m_FreeInstances[poolKey] = new Queue<UObject>();
+                }
             }
 
             
@@ -255,8 +277,9 @@ namespace XFramework.Resource
                     UObject sourceAsset = m_InstanceToAsset.TryGetValue(instance, out UObject asset)
                         ? asset
                         : null;
+                    bool isManualAsset = m_ManualAssetInstances.Contains(instance);
                     RemoveInstanceRecord(instance);
-                    if (sourceAsset != null)
+                    if (!isManualAsset && sourceAsset != null)
                     {
                         m_LoadHelper.Release(sourceAsset);
                     }
@@ -265,7 +288,7 @@ namespace XFramework.Resource
                     return true;
                 }
 
-                if (m_InstanceToAssetName.TryGetValue(instance, out string assetName))
+                if (m_InstanceToPoolKey.TryGetValue(instance, out string poolKey))
                 {
                     // 禁用对象
                     if (instance is GameObject go)
@@ -280,10 +303,10 @@ namespace XFramework.Resource
                     }
                 
                     // 池化对象，回收到池中
-                    if (!m_FreeInstances.TryGetValue(assetName, out var queue))
+                    if (!m_FreeInstances.TryGetValue(poolKey, out var queue))
                     {
                         queue = new Queue<UObject>();
-                        m_FreeInstances[assetName] = queue;
+                        m_FreeInstances[poolKey] = queue;
                     }
                     queue.Enqueue(instance);
                 
@@ -329,9 +352,10 @@ namespace XFramework.Resource
             {
                 var freeQueueOrders = new Dictionary<UObject, int>();
                 var lruOrders = new Dictionary<UObject, int>();
-                var groupNames = new HashSet<string>(m_FreeInstances.Keys, StringComparer.Ordinal);
+                var groupNames = new HashSet<string>(m_InstanceToAssetName.Values, StringComparer.Ordinal);
                 var normalActiveCounts = new Dictionary<string, int>(StringComparer.Ordinal);
                 var pooledActiveCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                var freeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
                 foreach (KeyValuePair<string, Queue<UObject>> pair in m_FreeInstances)
                 {
@@ -352,7 +376,6 @@ namespace XFramework.Resource
                 {
                     UObject instance = pair.Key;
                     string assetName = pair.Value;
-                    groupNames.Add(assetName);
 
                     ResourceInstanceDebugState state;
                     float freeDuration = 0f;
@@ -364,6 +387,7 @@ namespace XFramework.Resource
                         freeDuration = Time.time - freeTime;
                         freeQueueOrder = freeQueueOrders[instance];
                         instanceLruOrder = lruOrders[instance];
+                        IncrementCount(freeCounts, assetName);
                     }
                     else if (m_PooledInstances.Contains(instance))
                     {
@@ -395,7 +419,7 @@ namespace XFramework.Resource
                 {
                     int normalActiveCount = normalActiveCounts.TryGetValue(assetName, out int normalCount) ? normalCount : 0;
                     int pooledActiveCount = pooledActiveCounts.TryGetValue(assetName, out int pooledCount) ? pooledCount : 0;
-                    int freeCount = m_FreeInstances.TryGetValue(assetName, out Queue<UObject> queue) ? queue.Count : 0;
+                    int freeCount = freeCounts.TryGetValue(assetName, out int count) ? count : 0;
                     groups.Add(new ResourceInstanceGroupDebugSnapshot(
                         assetName,
                         normalActiveCount,
@@ -513,7 +537,7 @@ namespace XFramework.Resource
                 }
             }
 
-            private void RecordInstance(string assetName, UObject asset, UObject instance, bool pooled)
+            private void RecordInstance(string assetName, string poolKey, UObject asset, UObject instance, bool pooled, bool isManualAsset)
             {
                 if (instance == null)
                 {
@@ -522,6 +546,11 @@ namespace XFramework.Resource
 
                 m_InstanceToAsset[instance] = asset;
                 m_InstanceToAssetName[instance] = assetName;
+                m_InstanceToPoolKey[instance] = poolKey;
+                if (isManualAsset)
+                {
+                    m_ManualAssetInstances.Add(instance);
+                }
 
                 if (pooled)
                 {
@@ -545,6 +574,8 @@ namespace XFramework.Resource
             {
                 m_InstanceToAsset.Remove(instance);
                 m_InstanceToAssetName.Remove(instance);
+                m_InstanceToPoolKey.Remove(instance);
+                m_ManualAssetInstances.Remove(instance);
                 m_PooledInstances.Remove(instance);
 
                 var go = instance.GetGameObject();
@@ -577,9 +608,9 @@ namespace XFramework.Resource
                         if (currentTime - freeTime >= PooledInstanceExpireTime)
                         {
                             // 从空闲队列中移除
-                            if (m_InstanceToAssetName.TryGetValue(instance, out string assetName))
+                            if (m_InstanceToPoolKey.TryGetValue(instance, out string poolKey))
                             {
-                                if (m_FreeInstances.TryGetValue(assetName, out var queue) && queue.Count > 0)
+                                if (m_FreeInstances.TryGetValue(poolKey, out var queue) && queue.Count > 0)
                                 {
                                     // 检查队列头部是否就是要移除的对象
                                     if (queue.Peek() == instance)
@@ -597,7 +628,10 @@ namespace XFramework.Resource
                             // 销毁实例
                             
                             var sourceAsset = m_InstanceToAsset[instance];
-                            m_LoadHelper.Release(sourceAsset);
+                            if (!m_ManualAssetInstances.Contains(instance))
+                            {
+                                m_LoadHelper.Release(sourceAsset);
+                            }
                             
                             var node = m_InstanceLruNodes[instance];
                             m_InstanceLruList.Remove(node);

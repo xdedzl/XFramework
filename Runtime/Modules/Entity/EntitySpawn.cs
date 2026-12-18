@@ -17,7 +17,7 @@ namespace XFramework.Entity
 
         public bool spawnOnStart = true;
 
-        public Entity SpawnedEntity { get; private set; }
+        public LogicEntity SpawnedEntity { get; private set; }
 
         private void Start()
         {
@@ -29,7 +29,7 @@ namespace XFramework.Entity
             StartCoroutine(SpawnWhenEntityManagerReady());
         }
 
-        public Entity SpawnEntity()
+        public LogicEntity SpawnEntity()
         {
             if (SpawnedEntity != null)
             {
@@ -61,9 +61,9 @@ namespace XFramework.Entity
 
             try
             {
-                SpawnedEntity = EntityManager.Instance.AllocateWithPrefab(
-                    prefabPath,
+                SpawnedEntity = EntityManager.Instance.Allocate(
                     resolvedEntityType,
+                    prefabPath,
                     transform.position,
                     transform.rotation,
                     null);
@@ -100,16 +100,22 @@ namespace XFramework.Entity
                 return true;
             }
 
-            resolvedEntityType = Utility.Reflection.GetType(entityType, "Assembly-CSharp", "XFrameworkRuntime") ?? Type.GetType(entityType);
+            resolvedEntityType = ResolveEntityType(entityType);
+            if (resolvedEntityType == null && entityType.EndsWith("Entity", StringComparison.Ordinal))
+            {
+                string logicTypeName = entityType.Substring(0, entityType.Length - "Entity".Length) + "LogicEntity";
+                resolvedEntityType = ResolveEntityType(logicTypeName);
+            }
+
             if (resolvedEntityType == null)
             {
                 Debug.LogError($"[EntitySpawn] entityType is not found. entityType:{entityType}", this);
                 return false;
             }
 
-            if (!typeof(Entity).IsAssignableFrom(resolvedEntityType) || resolvedEntityType.IsAbstract)
+            if (!typeof(LogicEntity).IsAssignableFrom(resolvedEntityType) || resolvedEntityType.IsAbstract)
             {
-                Debug.LogError($"[EntitySpawn] entityType must be a non-abstract Entity subtype. entityType:{entityType}", this);
+                Debug.LogError($"[EntitySpawn] entityType must be a non-abstract LogicEntity subtype. entityType:{entityType}", this);
                 resolvedEntityType = null;
                 return false;
             }
@@ -117,9 +123,14 @@ namespace XFramework.Entity
             return true;
         }
 
+        private static Type ResolveEntityType(string typeName)
+        {
+            return Utility.Reflection.GetType(typeName, "Assembly-CSharp", "XFrameworkRuntime") ?? Type.GetType(typeName);
+        }
+
         private static string[] GetEntityTypeOptions()
         {
-            return Utility.Reflection.GetAssignableTypes(typeof(Entity), "Assembly-CSharp", "XFrameworkRuntime")
+            return Utility.Reflection.GetAssignableTypes(typeof(LogicEntity), "Assembly-CSharp", "XFrameworkRuntime")
                 .Where(type => type != null && !type.IsAbstract)
                 .Select(type => type.FullName)
                 .Where(typeName => !string.IsNullOrEmpty(typeName))

@@ -88,7 +88,7 @@ namespace XFramework.Interaction
                     handler.SetVisible(IsInteractionVisible);
 
 
-                    var assignableTypes = Utility.Reflection.GetAssignableTypes(targetInteractable.interactableType);
+                    var assignableTypes = Utility.Reflection.GetAssignableTypes(targetInteractable.interactableType, "Assembly-CSharp", "XFrameworkRuntime");
                     foreach (var assignableType in assignableTypes)
                     {
                         m_Type2Handlers[assignableType] = handler;

@@ -4,7 +4,7 @@ using XFramework.Entity;
 
 namespace XFramework.UI
 {
-    public class TipEntity : Entity.Entity
+    public sealed class TipLogicEntity : LogicEntity
     {
         private const float LifeTime = 0.6f;
         private const float PopTime = 0.12f;
@@ -56,48 +56,40 @@ namespace XFramework.UI
             set
             {
                 scaleMultiplier = value;
-                transform.localScale = Vector3.one * value;
+                View.Transform.localScale = Vector3.one * value;
             }
         }
 
-        public override void OnInit()
+        public override void OnViewAttach()
         {
-            tmp = GetComponent<TextMeshProUGUI>();
+            tmp = View.GetComponent<TextMeshProUGUI>();
         }
 
-        public override void OnAllocate(IEntityData entityData)
+        public override void OnAllocate()
         {
-            gameObject.SetActive(true);
             elapsed = 0f;
             started = false;
         }
 
-        public override void OnRecycle()
-        {
-            gameObject.SetActive(false);
-        }
-
         public override void OnUpdate()
         {
-            base.OnUpdate();
-
             // 外部在 Allocate 之后才写 position，首帧补抓起点
             if (!started)
             {
                 started = true;
-                startPosition = transform.position;
+                startPosition = View.Transform.position;
             }
 
             elapsed += Time.unscaledDeltaTime;
             if (elapsed >= LifeTime)
             {
-                Recycle();
+                EntityManager.Instance.Recycle(this);
                 return;
             }
 
             float progress = elapsed / LifeTime;
-            transform.position = startPosition + new Vector3(0f, RiseDistance * progress, 0f);
-            transform.localScale = Vector3.one * (scaleMultiplier * Mathf.Lerp(PopScale, 1f, Mathf.Clamp01(elapsed / PopTime)));
+            View.Transform.position = startPosition + new Vector3(0f, RiseDistance * progress, 0f);
+            View.Transform.localScale = Vector3.one * (scaleMultiplier * Mathf.Lerp(PopScale, 1f, Mathf.Clamp01(elapsed / PopTime)));
             float alpha = Mathf.Clamp01((LifeTime - elapsed) / FadeTime);
             tmp.color = new Color(baseColor.r, baseColor.g, baseColor.b, baseColor.a * alpha);
         }

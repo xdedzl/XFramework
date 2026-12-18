@@ -45,34 +45,29 @@ namespace XFramework.Entity
     /// </summary>
     public readonly struct EntityDebugSnapshot
     {
-        public EntityDebugSnapshot(Entity entity) : this(entity != null ? entity.Logic : null) { }
-
         public EntityDebugSnapshot(LogicEntity logic)
         {
             Logic = logic;
-            Entity = logic?.View;
-            GameObject = Entity != null ? Entity.gameObject : null;
+            EntityViewComponent view = logic?.View;
+            GameObject = view != null ? view.GameObject : null;
             Id = logic?.Id ?? string.Empty;
-            ContainerName = logic?.ContainerName ?? string.Empty;
+            ContainerName = logic != null ? logic.GetType().Name : string.Empty;
             Alias = logic?.Alias ?? string.Empty;
             LogicType = logic?.GetType();
             DataType = logic?.Data?.GetType();
-            EntityType = Entity != null ? Entity.GetType() : null;
-            Name = Entity != null ? Entity.name : string.Empty;
+            Name = GameObject != null ? GameObject.name : string.Empty;
             ActiveSelf = GameObject != null && GameObject.activeSelf;
             ActiveInHierarchy = GameObject != null && GameObject.activeInHierarchy;
             SceneName = GameObject != null && GameObject.scene.IsValid() ? GameObject.scene.name : string.Empty;
         }
 
         public LogicEntity Logic { get; }
-        public Entity Entity { get; }
         public GameObject GameObject { get; }
         public string Id { get; }
         public string ContainerName { get; }
         public string Alias { get; }
         public Type LogicType { get; }
         public Type DataType { get; }
-        public Type EntityType { get; }
         public string Name { get; }
         public bool ActiveSelf { get; }
         public bool ActiveInHierarchy { get; }
@@ -86,9 +81,7 @@ namespace XFramework.Entity
         /// </summary>
         public EntityManagerDebugSnapshot GetDebugSnapshot()
         {
-            var containers = new List<EntityContainerDebugSnapshot>(m_EntityViewManager.GetDebugSnapshots());
-            containers.Sort(CompareContainerSnapshots);
-
+            var containerCounts = new Dictionary<Type, int>();
             var entities = new List<EntityDebugSnapshot>(m_LogicEntityDic.Count);
             foreach (LogicEntity logic in m_LogicEntityDic.Values)
             {
@@ -98,20 +91,34 @@ namespace XFramework.Entity
                 }
 
                 entities.Add(new EntityDebugSnapshot(logic));
+                Type logicType = logic.GetType();
+                containerCounts.TryGetValue(logicType, out int count);
+                containerCounts[logicType] = count + 1;
             }
 
+            var containers = new List<EntityContainerDebugSnapshot>(containerCounts.Count);
+            foreach (KeyValuePair<Type, int> pair in containerCounts)
+            {
+                containers.Add(new EntityContainerDebugSnapshot(pair.Key.Name, pair.Key, null, pair.Value));
+            }
+
+            containers.Sort(CompareContainerSnapshots);
             entities.Sort(CompareEntitySnapshots);
             return new EntityManagerDebugSnapshot(containers, entities, m_EntityAliasDic.Count);
         }
 
         private bool IsDebugLogicValid(LogicEntity logic)
         {
-            Entity view = logic?.View;
-            return view != null
-                && view.Logic == logic
-                && !string.IsNullOrEmpty(logic.Id)
-                && m_LogicEntityDic.TryGetValue(logic.Id, out LogicEntity registeredLogic)
-                && registeredLogic == logic;
+            if (logic == null
+                || string.IsNullOrEmpty(logic.Id)
+                || !m_LogicEntityDic.TryGetValue(logic.Id, out LogicEntity registeredLogic)
+                || registeredLogic != logic)
+            {
+                return false;
+            }
+
+            EntityViewComponent view = logic.View;
+            return view == null || (view.Owner == logic && view.GameObject != null);
         }
 
         private static int CompareContainerSnapshots(EntityContainerDebugSnapshot left, EntityContainerDebugSnapshot right)

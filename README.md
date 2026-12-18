@@ -317,23 +317,34 @@ ResourceManager.Instance.Release(bullet);
 - 如果是普通对象，它会被销毁或解除对 AssetBundle 的引用计数。
 - 当 AssetBundle 的引用计数归零时，框架会自动调用 `Unload(true)`。
 
+#### 5. 手动添加资源
+对于运行时创建或不经过资源后端的对象，可以使用 `AddResource(string key, Object resource)` 登记；类型为 `UnityEngine.Object`，可登记任意资源对象。`Load<T>`、`LoadAsync<T>`、`PrepareAsset`、`IsAssetExist` 以及实例化接口都会先按 key 查找手动资源，并按请求类型 `T` 匹配，手动资源优先于正常资源加载。
+```csharp
+ResourceManager.Instance.AddResource("ui-tip-entity", root);
+TipLogicEntity tip = EntityManager.Instance.Allocate<TipLogicEntity>("ui-tip-entity");
+
+EntityManager.Instance.RecycleAll<TipLogicEntity>();
+ResourceManager.Instance.RemoveResource("ui-tip-entity");
+```
+- `RemoveResource` 只解除映射，不销毁登记的对象，也不影响已有实例。
+- 每次登记使用独立的池分组，移除或重新登记后不会复用旧登记产生的池化实例。
+- 手动资源生成的实例在释放和池过期时不会调用底层加载器的释放逻辑。
+
 ### 3.2 实体与对象池 (EntityManager)
 为角色、怪物、子弹等提供配对的逻辑实体、`GameObject` View 分配、回收与池化管理。外部只能通过 `Allocate` 创建完整实体，Logic 与 View 作为一个整体管理生命周期。
 
 - **分配和回收**：
   ```csharp
-  EnemyEntity enemy = EntityManager.Instance.Allocate<EnemyEntity>(entityData);
-  EnemyLogicEntity logic = EntityManager.Instance.GetLogicEntity<EnemyLogicEntity>(enemy.Id);
-  EntityManager.Instance.Recycle(logic); // 也可以传入 enemy
+  EnemyLogicEntity enemy = EntityManager.Instance.Allocate<EnemyLogicEntity>(prefabPath, entityData);
+  EntityViewComponent view = enemy.View;
+  EntityManager.Instance.Recycle(enemy);
+
+  // 不传 resourceKey：仅创建纯逻辑实体，不实例化视图、不挂载 EntityViewComponent
+  PureLogicEntity pure = EntityManager.Instance.Allocate<PureLogicEntity>();
   ```
-  `Allocate` 内部先准备并注册对应的容器与 Template，再创建和注册 Logic，最后创建并绑定 View；任一步骤失败都会回收整个实体。派生 Logic 的 `OnCreate()` 执行时已经可以读取 `ContainerName`，但 View 尚未绑定，因此不应访问 GameObject。
-- **Logic/View 类型配对**：
-  ```csharp
-  public sealed class EnemyLogicEntity : LogicEntity { }
-  public sealed class EnemyEntity : Entity<EnemyLogicEntity> { }
-  ```
-  `Allocate<EnemyEntity>()` 会自动分配 `EnemyLogicEntity`。直接继承非泛型 `Entity` 的 View 使用基础 `LogicEntity`。
-- **Prefab 组件约束**：Prefab 根节点没有 `Entity` 时会添加请求的精确 View 类型；已经存在不同类型或多个 `Entity` 时会直接报错，不会追加、删除或替换组件。
+  传入 `resourceKey` 时，`Allocate` 创建并注册 Logic，从 `ResourceManager` 池实例化对应 `GameObject`，自动挂载 `EntityViewComponent`，再依次调用 `OnViewAttach()`、`OnAllocate()`；不传 `resourceKey` 时只创建 Logic 并调用 `OnAllocate()`，`View` 为 `null`。非泛型重载中 `Type logicType` 为第一个参数，`resourceKey` 为第二个参数；无 `resourceKey` 的纯逻辑重载只接收 `data` 和 `alias`。任一步骤失败都会销毁刚创建的 Logic。
+- **Logic/View 职责**：代码中不再保留 `Entity` 组件或具体 Entity 子类；业务数据、状态和逻辑全部放在各自的 `LogicEntity` 子类中。视图由 `EntityViewComponent : LogicEntityComponent` 表示，持有池化 `GameObject` 和 `Transform`，提供组件查询、激活控制和通过 `MonoEvent` 执行的协程；逻辑通过 `View.GameObject / View.Transform / View.GetComponent / View.StartCoroutine` 等访问视图。`LogicEntity<TData>` 可提供强类型的 `Data`。生命周期钩子为 `OnCreate / OnViewAttach / OnViewDetach / OnAllocate / OnUpdate / OnRecycle / OnRelease / OnDestroy`，其中 `OnViewAttach / OnViewDetach` 在 `EntityViewComponent` 挂载/卸载时调用；AOI 等场景下同一 Logic 可能多次创建和回收视图，因此这两个钩子可能触发多次，`OnAllocate / OnRecycle / OnRelease` 两种实体都会调用。
+- **Prefab 视图约束**：Prefab 根节点不再需要挂载任何脚本组件；具体运行时逻辑由 `Allocate` 传入的 `LogicEntity` 类型决定。视图场景反查（如碰撞体命中归属哪个 Logic）由 `EntityManager` 维护的 `GameObject -> LogicEntity` 映射完成，可通过 `GetLogicEntityInParent(Component)` 获取。
 - **逻辑组件**：`LogicEntity` 可按具体类型挂载 `LogicEntityComponent`，同一类型只能有一个实例，组件实例移除后不能复用。
   ```csharp
   public sealed class MoveComponent : LogicEntityComponent
@@ -349,7 +360,7 @@ ResourceManager.Instance.Release(bullet);
   move.IsEnabled = true;
   logic.RemoveComponent(move);
   ```
-  挂载后依次执行 `OnInitialize`、`OnEnable`，之后启用期间更新；禁用只停止更新，恢复不会重复初始化。移除时执行 `OnDisable`（若启用）和 `OnDestroy`。构造参数保存组件私有配置，实体共享输入读取 `Owner.Data`。组件可能在 View 绑定前初始化，`OnInitialize`、`OnEnable` 不得依赖 `View`；依赖 View 分配的逻辑放在 `Entity.OnAllocate`。组件更新与清理由 `EntityManager` 独立驱动，派生类覆写 `OnCreate/OnUpdate/OnDestroy` 时不需要调用 `base`。
+  挂载后依次执行 `OnInitialize`、`OnEnable`，之后启用期间更新；禁用只停止更新，恢复不会重复初始化。移除时执行 `OnDisable`（若启用）和 `OnDestroy`。构造参数保存组件私有配置，实体共享输入读取 `Owner.Data`。组件在 `EntityViewComponent` 挂载/卸载时会收到 `OnViewAttach / OnViewDetach`，用于初始化或清理依赖视图的逻辑；在视图已挂载后新增的组件会立即收到一次 `OnViewAttach`。组件可能在 View 挂载前初始化，`OnInitialize`、`OnEnable` 不得依赖 `View`；依赖 View 的逻辑放在 `OnViewAttach` 或 `LogicEntity.OnAllocate`。组件更新与清理由 `EntityManager` 独立驱动，派生类覆写 `OnCreate/OnUpdate/OnDestroy` 时不需要调用 `base`。
 - **职责边界**：`EntityManager` 不维护 Entity 之间的逻辑父子关系。GameObject 的表现层级直接使用 `Transform` 或业务挂点系统；需要独立于模型存在的逻辑实体关系，应由游戏逻辑层的数据系统维护。
 
 ### 3.3 UI 界面系统 (UIManager)
